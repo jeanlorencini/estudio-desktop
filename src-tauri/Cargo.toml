@@ -1,6 +1,6 @@
 [package]
 name = "estudio-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Estúdio Desktop: o estúdio (pi) e o visualizador do BgDesk numa janela"
 edition = "2021"
 
@@ -29,6 +29,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Memory",
   "Win32_System_Threading",
   "Wdk_System_Threading",
+  "Win32_UI_Shell",
 ] }
 # Clientes do /ws do BgDesk e do DevTools do navegador do Playwright (só 127.0.0.1, sem TLS).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

@@ -179,7 +179,9 @@ body.panel-hidden #panel, body.panel-hidden #splitter { display: none; }
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--surface0); background: var(--mantle);
 }
+.control-info { display: flex; flex-direction: column; min-width: 0; }
 #control-text { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint { color: var(--subtext0); font-size: 12px; }
 #viewer-slot { flex: 1; min-height: 0; }
 
 .panel-error {

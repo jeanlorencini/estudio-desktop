@@ -1,10 +1,12 @@
-//! Processos da sessão do estúdio: a árvore abaixo do cmd.exe que o app abriu, a linha de
-//! comando de um processo e a chave da camada do BgDesk de cada `bgdesk.exe mcp`.
+//! Processos da sessão do estúdio: a árvore abaixo do cmd.exe que o app abriu, os argumentos de
+//! um processo e a chave da camada do BgDesk de cada `bgdesk.exe mcp`.
 //! Tudo é só leitura: nada aqui escreve em outro processo nem o encerra.
 
 use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf, Prefix};
+use windows::core::PCWSTR;
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, UNICODE_STRING};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, FILETIME, HANDLE, HLOCAL, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING};
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -13,8 +15,10 @@ use windows::Win32::System::Memory::{
     VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PAGE_GUARD, PAGE_NOACCESS,
 };
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_READ,
 };
+use windows::Win32::UI::Shell::CommandLineToArgvW;
 
 #[derive(Clone, Debug)]
 pub struct Proc {
@@ -33,7 +37,7 @@ impl Drop for Handle {
     }
 }
 
-fn open(pid: u32, access: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS) -> Option<Handle> {
+fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Handle> {
     unsafe { OpenProcess(access, false, pid).ok().map(Handle) }
 }
 
@@ -99,36 +103,75 @@ pub fn descendants(procs: &[Proc], root: u32, root_ctime: u64) -> Vec<(Proc, u64
 /// Linha de comando de um processo do mesmo usuário.
 pub fn command_line(pid: u32) -> Option<String> {
     let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut len = 0u32;
-    let status = unsafe {
-        NtQueryInformationProcess(h.0, ProcessCommandLineInformation, buf.as_mut_ptr().cast(), buf.len() as u32, &mut len)
-    };
-    if status.is_err() {
-        return None;
+    // u64: o UNICODE_STRING do começo do resultado precisa de alinhamento de 8 bytes.
+    let mut buf = vec![0u64; 4096];
+    for _ in 0..2 {
+        let bytes = (buf.len() * 8) as u32;
+        let mut len = 0u32;
+        let status =
+            unsafe { NtQueryInformationProcess(h.0, ProcessCommandLineInformation, buf.as_mut_ptr().cast(), bytes, &mut len) };
+        if status == STATUS_INFO_LENGTH_MISMATCH && len > bytes {
+            buf = vec![0u64; (len as usize).div_ceil(8) + 1];
+            continue;
+        }
+        if status.is_err() {
+            return None;
+        }
+        // O UNICODE_STRING aponta para dentro do próprio buffer: confere os limites antes de ler.
+        let us = unsafe { &*(buf.as_ptr() as *const UNICODE_STRING) };
+        let chars = us.Length as usize / 2;
+        let start = us.Buffer.0 as usize;
+        let base = buf.as_ptr() as usize;
+        if start < base || start % 2 != 0 || start + chars * 2 > base + buf.len() * 8 {
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(us.Buffer.0, chars) };
+        return Some(String::from_utf16_lossy(slice));
     }
-    // O resultado começa com um UNICODE_STRING que aponta para dentro do próprio buffer.
-    let us = unsafe { &*(buf.as_ptr() as *const UNICODE_STRING) };
-    let chars = us.Length as usize / 2;
-    let start = us.Buffer.0 as usize;
-    let base = buf.as_ptr() as usize;
-    if start < base || start + chars * 2 > base + buf.len() {
-        return None;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(us.Buffer.0, chars) };
-    Some(String::from_utf16_lossy(slice))
+    None
 }
 
-/// Valor de uma opção `--nome=valor` (com ou sem aspas) numa linha de comando.
-pub fn arg_value(cmdline: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=");
-    let at = cmdline.find(&needle)? + needle.len();
-    let rest = &cmdline[at..];
-    if let Some(quoted) = rest.strip_prefix('"') {
-        quoted.split('"').next().map(str::to_string)
-    } else {
-        rest.split_whitespace().next().map(|s| s.trim_end_matches('"').to_string())
+/// Argumentos de uma linha de comando, pelas regras do próprio Windows (aspas incluídas).
+pub fn argv(cmdline: &str) -> Vec<String> {
+    let wide: Vec<u16> = cmdline.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut n = 0i32;
+    let mut out = Vec::new();
+    unsafe {
+        let list = CommandLineToArgvW(PCWSTR(wide.as_ptr()), &mut n);
+        if list.is_null() {
+            return out;
+        }
+        for i in 0..n.max(0) as usize {
+            let p = *list.add(i);
+            out.push(String::from_utf16_lossy(p.as_wide()));
+        }
+        let _ = LocalFree(Some(HLOCAL(list as _)));
     }
+    out
+}
+
+/// Valor de uma opção `--nome=valor` (argumento inteiro, não um pedaço de outro).
+pub fn arg_value(args: &[String], name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
+    args.iter().find_map(|a| a.strip_prefix(&prefix).map(str::to_string))
+}
+
+/// Caminho absoluto numa unidade local (C:\...). Recusa caminhos de rede (\\host\..., \\?\UNC\...).
+pub fn local_absolute(p: &Path) -> bool {
+    match p.components().next() {
+        Some(Component::Prefix(pre)) => matches!(pre.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) && p.is_absolute(),
+        _ => false,
+    }
+}
+
+/// O processo é o `bgdesk.exe mcp` instalado (`exe`), e não outro programa com o mesmo nome
+/// nem um comando da linha de comando (que usa a camada fixa `main`).
+pub fn is_bgdesk_mcp(args: &[String], exe: &Path) -> bool {
+    let same_exe = args
+        .first()
+        .map(|a| PathBuf::from(a).to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy()))
+        .unwrap_or(false);
+    same_exe && args.len() == 2 && args[1] == "mcp"
 }
 
 /// Procura `agent-` seguido de 8 hexadecimais (UTF-16) na memória privada do processo.
@@ -141,7 +184,7 @@ pub fn scan_agent_keys(pid: u32) -> Vec<String> {
     let mut buf = vec![0u8; CHUNK + 64];
     let mut addr = 0usize;
     let mut total = 0usize;
-    loop {
+    while total < LIMIT {
         let mut mbi = MEMORY_BASIC_INFORMATION::default();
         let n = unsafe {
             VirtualQueryEx(h.0, Some(addr as *const _), &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>())
@@ -151,13 +194,9 @@ pub fn scan_agent_keys(pid: u32) -> Vec<String> {
         }
         let base = mbi.BaseAddress as usize;
         let size = mbi.RegionSize;
-        if mbi.State == MEM_COMMIT
-            && mbi.Type == MEM_PRIVATE
-            && (mbi.Protect.0 & (PAGE_GUARD.0 | PAGE_NOACCESS.0)) == 0
-            && total < LIMIT
-        {
+        if mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && (mbi.Protect.0 & (PAGE_GUARD.0 | PAGE_NOACCESS.0)) == 0 {
             let mut off = 0usize;
-            while off < size {
+            while off < size && total < LIMIT {
                 // Lê com 64 bytes de sobra para não perder uma chave que cruze o fim do pedaço.
                 let want = (size - off).min(CHUNK + 64);
                 let mut got = 0usize;
@@ -165,7 +204,7 @@ pub fn scan_agent_keys(pid: u32) -> Vec<String> {
                     ReadProcessMemory(h.0, (base + off) as *const _, buf.as_mut_ptr().cast(), want, Some(&mut got)).is_ok()
                 };
                 if ok && got > 0 {
-                    total += got;
+                    total += got.min(CHUNK);
                     find_keys(&buf[..got], &mut found);
                 }
                 off += CHUNK;
@@ -176,6 +215,8 @@ pub fn scan_agent_keys(pid: u32) -> Vec<String> {
             _ => break,
         }
     }
+    // O pedaço lido é só um buffer de trabalho: não guarda nada além das chaves.
+    buf.fill(0);
     found
 }
 
@@ -183,25 +224,28 @@ fn find_keys(data: &[u8], found: &mut Vec<String>) {
     const PREFIX: [u8; 12] = [b'a', 0, b'g', 0, b'e', 0, b'n', 0, b't', 0, b'-', 0];
     let mut i = 0;
     while i + PREFIX.len() + 16 <= data.len() {
-        if data[i] == b'a' && data[i..i + 12] == PREFIX {
-            let hex = &data[i + 12..i + 28];
-            let mut key = String::from("agent-");
-            let mut ok = true;
-            for pair in hex.chunks(2) {
-                let c = pair[0];
-                if pair[1] != 0 || !(c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
-                    ok = false;
-                    break;
-                }
-                key.push(c as char);
+        if data[i] != b'a' || data[i..i + 12] != PREFIX {
+            i += 1;
+            continue;
+        }
+        let hex = &data[i + 12..i + 28];
+        let mut key = String::from("agent-");
+        let mut ok = true;
+        for pair in hex.chunks(2) {
+            let c = pair[0];
+            if pair[1] != 0 || !(c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                ok = false;
+                break;
             }
-            // A chave termina ali (o próximo caractere não pode ser hexadecimal).
-            let next = data.get(i + 28..i + 30);
-            let ends = match next {
-                Some([c, 0]) => !(c.is_ascii_hexdigit()),
-                _ => true,
-            };
-            if ok && ends && !found.contains(&key) {
+            key.push(c as char);
+        }
+        // A chave termina ali (o próximo caractere não pode ser hexadecimal).
+        let ends = match data.get(i + 28..i + 30) {
+            Some([c, 0]) => !c.is_ascii_hexdigit(),
+            _ => true,
+        };
+        if ok && ends {
+            if !found.contains(&key) {
                 found.push(key);
             }
             i += 28;
@@ -222,18 +266,34 @@ mod tests {
     #[test]
     fn finds_layer_keys() {
         let mut data = utf16("xx agent-56a5afc1 yy agent-ZZZZZZZZ agent-0123456789 agent-bfb078ac");
-        data.extend(utf16(" agent-56a5afc1"));
+        data.extend(utf16(" agent-56a5afc1 agent-agent-1234abcd"));
         let mut found = Vec::new();
         find_keys(&data, &mut found);
-        assert_eq!(found, vec!["agent-56a5afc1".to_string(), "agent-bfb078ac".to_string()]);
+        assert_eq!(found, vec!["agent-56a5afc1", "agent-bfb078ac", "agent-1234abcd"]);
     }
 
     #[test]
-    fn reads_arg_values() {
-        let cmd = r#""C:\chrome.exe" --user-data-dir="C:\Temp\pw 1" --remote-debugging-port=0 --x"#;
-        assert_eq!(arg_value(cmd, "--user-data-dir").as_deref(), Some(r"C:\Temp\pw 1"));
-        assert_eq!(arg_value(cmd, "--remote-debugging-port").as_deref(), Some("0"));
-        assert_eq!(arg_value("a --user-data-dir=C:\\p b", "--user-data-dir").as_deref(), Some("C:\\p"));
+    fn reads_args() {
+        let a = argv(r#""C:\Program Files\Google\chrome.exe" "--user-data-dir=C:\Users\João Silva\pw 1" --remote-debugging-port=0 --url=http://x/?--user-data-dir=evil"#);
+        assert_eq!(arg_value(&a, "--user-data-dir").as_deref(), Some(r"C:\Users\João Silva\pw 1"));
+        assert_eq!(arg_value(&a, "--remote-debugging-port").as_deref(), Some("0"));
+        assert!(arg_value(&a, "--type").is_none());
+    }
+
+    #[test]
+    fn only_local_paths() {
+        assert!(local_absolute(Path::new(r"C:\Temp\pw")));
+        assert!(!local_absolute(Path::new(r"\\host\share\pw")));
+        assert!(!local_absolute(Path::new(r"\\?\UNC\host\share")));
+        assert!(!local_absolute(Path::new(r"pw\rel")));
+    }
+
+    #[test]
+    fn bgdesk_mcp_only() {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe");
+        assert!(is_bgdesk_mcp(&argv(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe mcp"), exe));
+        assert!(!is_bgdesk_mcp(&argv(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe call windows"), exe));
+        assert!(!is_bgdesk_mcp(&argv(r"C:\Temp\bgdesk.exe mcp"), exe));
     }
 
     #[test]
@@ -241,6 +301,6 @@ mod tests {
         let me = std::process::id();
         assert!(snapshot().iter().any(|p| p.pid == me));
         assert!(creation_time(me).is_some());
-        assert!(command_line(me).is_some());
+        assert!(command_line(me).map(|c| !argv(&c).is_empty()).unwrap_or(false));
     }
 }

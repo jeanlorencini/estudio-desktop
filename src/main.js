@@ -176,7 +176,13 @@ async function startSession(f) {
     if (my === gen) term.write(new Uint8Array(buf));
   };
   try {
-    await invoke("pty_start", { folder: f, generation: my, cols: term.cols, rows: term.rows, onData: channel });
+    await invoke("pty_start", {
+      folder: f,
+      generation: my,
+      cols: term.cols,
+      rows: term.rows,
+      onData: channel,
+    });
     if (my !== gen) return;
     running = true;
     term.focus();
@@ -269,6 +275,9 @@ const seen = new Set();
 const helpSeen = new Map();
 const prevState = new Map();
 const lastFrame = new Map();
+// Número fixo de cada tela na sessão ("Navegador 2" não vira "Navegador 1" quando a outra some).
+const numbers = new Map();
+const counters = { browser: 0, desktop: 0 };
 
 function resetPanelSession() {
   selected = null;
@@ -278,6 +287,8 @@ function resetPanelSession() {
   helpSeen.clear();
   prevState.clear();
   lastFrame.clear();
+  numbers.clear();
+  counters.browser = counters.desktop = 0;
 }
 
 function clampWidth(w) {
@@ -313,9 +324,14 @@ function queueLayout() {
     applyPanelWidth(panelWidth);
     reportPanel();
     updateWatch();
-    // Durante o arrasto o terminal só é reajustado no fim.
-    if (!dragging) fit.fit();
+    // Durante o arrasto o terminal acompanha a cada 100 ms: cada ajuste faz o pi redesenhar a conversa.
+    if (dragging) fitDuringDrag();
+    else fit.fit();
   });
+}
+let dragFitTimer = 0;
+function fitDuringDrag() {
+  if (!dragFitTimer) dragFitTimer = setTimeout(() => { dragFitTimer = 0; fit.fit(); }, 100);
 }
 new ResizeObserver(queueLayout).observe($("body"));
 new ResizeObserver(queueLayout).observe(termEl);
@@ -338,7 +354,7 @@ function setPanel(show, { user = false } = {}) {
   panelVisible = show;
   document.body.classList.toggle("panel-hidden", !show);
   $("panel-btn").setAttribute("aria-pressed", String(show));
-  if (user && !show && running) autoBlocked = true;
+  if (user && !show) autoBlocked = true;
   if (booted) {
     reportPanel({ persistVisible: user });
     queueLayout();
@@ -396,8 +412,10 @@ splitter.addEventListener("dblclick", () => {
 // ---- textos
 const KIND = { browser: "Navegador", desktop: "Área de trabalho" };
 function nameOf(src) {
-  const same = snap.sources.filter((s) => s.kind === src.kind);
-  return same.length > 1 ? `${KIND[src.kind]} ${same.indexOf(src) + 1}` : KIND[src.kind];
+  if (!numbers.has(src.id)) numbers.set(src.id, ++counters[src.kind]);
+  const n = numbers.get(src.id);
+  const many = counters[src.kind] > 1;
+  return many ? `${KIND[src.kind]} ${n}` : KIND[src.kind];
 }
 
 // O BgDesk descreve as ações em inglês; o painel fala português.
@@ -455,12 +473,23 @@ function renderPanel() {
   $("panel-live").hidden = !!ctl || !src;
   $("panel-empty").hidden = !!ctl || !!src;
   if (ctl) {
+    const layer = snap.sources.find((s) => s.id === ctl.source);
+    const mine = layer?.state === "user";
     $("control-text").textContent =
       ctl.reason === "help"
-        ? "Pedido de ajuda · visualizador do BgDesk"
+        ? "O agente pediu ajuda"
         : ctl.reason === "full"
           ? "Todas as camadas do BgDesk"
-          : "Controle da área de trabalho · visualizador do BgDesk";
+          : "Controle da área de trabalho";
+    // O visualizador é do BgDesk (em inglês): o segundo passo fica dito aqui.
+    $("control-hint").textContent =
+      ctl.reason === "full"
+        ? "Só para olhar. Volte ao painel para ver só esta sessão."
+        : mine
+          ? "Você está no controle. Devolva para o agente continuar."
+          : "Clique em Take over para usar o mouse e o teclado; Hand back devolve.";
+    // Fechar com o controle na mão devolve a tela ao agente: o botão diz isso.
+    $("control-close").textContent = mine ? "Devolver ao agente" : "Voltar ao painel";
   }
 
   // Abas só quando há mais de uma tela.
@@ -497,16 +526,15 @@ function renderPanel() {
     $("help-box").hidden = !help;
     if (help) $("help-text").textContent = help;
     $("take-btn").hidden = src.kind !== "desktop" || snap.bgdesk !== "on";
+    if (ctl && takeOpening) setTakeOpening(false);
     $("stage").title =
       src.kind === "browser"
         ? "Só para assistir: o navegador é do agente."
         : "Só para assistir. Para usar o mouse e o teclado nesta tela, clique em Assumir o controle.";
   } else {
-    const note = snap.problem
-      ? snap.problem
-      : snap.session
-        ? ""
-        : "Nenhuma sessão do estúdio aberta.";
+    const note = !snap.session
+      ? "Nenhuma sessão do estúdio aberta."
+      : [snap.problem, snap.browserNote].filter(Boolean).join(" ");
     $("empty-note").hidden = !note;
     $("empty-note").textContent = note;
     // Saída para o visualizador completo: discreta, e só quando ele existe.
@@ -564,7 +592,11 @@ function renderStatus() {
   const needs = snap.sources.find((s) => s.state === "needs");
   let text;
   let state;
-  if (ctl) [text, state] = [ctl.reason === "help" ? "Pedido de ajuda aberto" : "Visualizador do BgDesk aberto", "control"];
+  if (ctl) {
+    [text, state] = [ctl.reason === "help" ? "Pedido de ajuda aberto" : "Visualizador do BgDesk aberto", "control"];
+    // Outra tela (um subagente) pedindo ajuda não fica escondida atrás do visualizador.
+    if (needs && needs.id !== ctl.source) [text, state] = [`${text} · outra tela precisa de você`, "needs"];
+  }
   else if (needs) [text, state] = ["Área de trabalho: precisa de você", "needs"];
   else if (src?.kind === "browser") {
     const at = lastFrame.get(src.id);
@@ -584,6 +616,8 @@ setInterval(() => {
 }, 1000);
 
 function onSnapshot(s) {
+  // Retrato de uma sessão anterior (chegou durante a troca de pasta): ignorado.
+  if (s.generation !== gen) return;
   snap = s;
   snapAt = Date.now();
   const ids = new Set(s.sources.map((x) => x.id));
@@ -606,9 +640,9 @@ function onSnapshot(s) {
     prevState.set(src.id, src.state);
   }
   // Um teste visual começou: o painel abre sozinho (se o usuário não o fechou nesta sessão).
+  // A tela nova só toma a frente se o usuário não tiver escolhido uma aba.
   if (appeared) {
-    selected = appeared.id;
-    pinned = false;
+    if (!pinned || !ids.has(selected)) selected = appeared.id;
     autoShow(false);
   }
   // Pedido de ajuda: abre o painel (mesmo se o usuário o fechou) e o visualizador já na camada.
@@ -627,7 +661,6 @@ function onSnapshot(s) {
   }
   renderPanel();
   updateWatch();
-  queueLayout();
 }
 
 listen("panel-sources", ({ payload }) => onSnapshot(payload)).then(() =>
@@ -639,9 +672,10 @@ listen("panel-sources", ({ payload }) => onSnapshot(payload)).then(() =>
 let watchKey = "";
 let frameSource = null;
 function updateWatch() {
-  if (!booted) return;
+  if (!booted || dragging) return;
   const stage = $("stage");
-  const on = panelVisible && !snap.control && !!selected && !$("panel-live").hidden;
+  // Janela minimizada ou escondida: nada de quadros.
+  const on = panelVisible && !document.hidden && !snap.control && !!selected && !$("panel-live").hidden;
   const dpr = devicePixelRatio || 1;
   const w = on ? Math.round(stage.clientWidth * dpr) : 0;
   const h = on ? Math.round(stage.clientHeight * dpr) : 0;
@@ -656,17 +690,29 @@ function updateWatch() {
   invoke("panel_watch", { source, width: w, height: h }).catch(() => {});
 }
 
-const canvas = $("frame");
-const ctx2d = canvas.getContext("2d");
+document.addEventListener("visibilitychange", updateWatch);
+
+// Canvas 2D na CPU (willReadFrequently): medido com quadros contínuos, o canvas acelerado, o
+// bitmaprenderer e o <img> deixavam 250–340 MB a mais no processo de GPU do WebView2 (DECISOES.md).
+const view = $("frame");
+const ctx2d = view.getContext("2d", { willReadFrequently: true });
 let decoding = false;
 let nextFrame = null;
 function clearFrame() {
   nextFrame = null;
-  canvas.width = 1;
-  canvas.height = 1;
-  ctx2d.clearRect(0, 0, 1, 1);
-  canvas.hidden = true;
+  view.width = 1;
+  view.height = 1;
+  view.hidden = true;
   $("frame-wait").hidden = false;
+}
+async function paint(blob) {
+  const bmp = await createImageBitmap(blob);
+  if (view.width !== bmp.width || view.height !== bmp.height) {
+    view.width = bmp.width;
+    view.height = bmp.height;
+  }
+  ctx2d.drawImage(bmp, 0, 0);
+  bmp.close();
 }
 async function drawFrames() {
   decoding = true;
@@ -674,42 +720,52 @@ async function drawFrames() {
     const { source, blob } = nextFrame;
     nextFrame = null;
     try {
-      const bmp = await createImageBitmap(blob);
       if (source === frameSource) {
-        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-          canvas.width = bmp.width;
-          canvas.height = bmp.height;
-        }
-        ctx2d.drawImage(bmp, 0, 0);
-        canvas.hidden = false;
+        await paint(blob);
+        view.hidden = false;
         $("frame-wait").hidden = true;
       }
-      bmp.close();
     } catch {
       /* quadro corrompido: espera o próximo */
     }
+    // Só um quadro por vez a caminho: o próximo vem depois de este estar na tela.
+    invoke("panel_frame_done").catch(() => {});
   }
   decoding = false;
 }
+function onFrame(header, jpeg) {
+  lastFrame.set(header.source, Date.now());
+  if (header.source !== frameSource) return invoke("panel_frame_done").catch(() => {});
+  nextFrame = { source: header.source, blob: new Blob([jpeg], { type: "image/jpeg" }) };
+  if (!decoding) drawFrames();
+  renderBadge();
+}
+// Caminho principal dos quadros: memória compartilhada do WebView2 (o quadro não passa pela busca
+// HTTP do IPC, cuja memória crescia a cada quadro). O Channel do Tauri fica de reserva.
+const sharedBuffers = typeof window.chrome?.webview?.addEventListener === "function";
+if (sharedBuffers) {
+  window.chrome.webview.addEventListener("sharedbufferreceived", (e) => {
+    const buf = e.getBuffer();
+    const bytes = new Uint8Array(buf).slice();
+    window.chrome.webview.releaseBuffer(buf);
+    onFrame(e.additionalData || {}, bytes);
+  });
+}
+// Reserva: o Channel do Tauri.
 const frames = new Channel();
 frames.onmessage = (buf) => {
   const bytes = new Uint8Array(buf);
-  if (bytes.length < 4) return;
+  if (bytes.length < 4) return invoke("panel_frame_done").catch(() => {});
   const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
   let header;
   try {
     header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
   } catch {
-    return;
+    return invoke("panel_frame_done").catch(() => {});
   }
-  lastFrame.set(header.source, Date.now());
-  if (header.source !== frameSource) return;
-  // Se chegarem quadros mais rápido do que a tela desenha, fica só o mais novo.
-  nextFrame = { source: header.source, blob: new Blob([bytes.subarray(4 + n)], { type: "image/jpeg" }) };
-  if (!decoding) drawFrames();
-  renderBadge();
+  onFrame(header, bytes.subarray(4 + n));
 };
-invoke("panel_subscribe", { onFrame: frames }).catch(() => {});
+invoke("panel_subscribe", { onFrame: frames, sharedBuffer: sharedBuffers }).catch(() => {});
 
 // ---- ações
 let errorTimer = 0;
@@ -719,10 +775,25 @@ function showPanelError(err) {
   clearTimeout(errorTimer);
   errorTimer = setTimeout(() => ($("panel-error").hidden = true), 6000);
 }
+// "Abrindo…" até o visualizador aparecer (o link do BgDesk leva um instante).
+let takeOpening = false;
+let takeTimer = 0;
+function setTakeOpening(on) {
+  takeOpening = on;
+  clearTimeout(takeTimer);
+  $("take-btn").disabled = on;
+  $("help-open").disabled = on;
+  $("take-btn").textContent = on ? "Abrindo…" : "Assumir o controle";
+  if (on) takeTimer = setTimeout(() => setTakeOpening(false), 20000);
+}
 function openControl(reason) {
   const src = snap.sources.find((s) => s.id === selected);
-  if (!src || src.kind !== "desktop") return;
-  invoke("panel_control", { source: src.id, reason }).catch(showPanelError);
+  if (!src || src.kind !== "desktop" || takeOpening) return;
+  setTakeOpening(true);
+  invoke("panel_control", { source: src.id, reason }).catch((e) => {
+    setTakeOpening(false);
+    showPanelError(e);
+  });
   term.focus();
 }
 $("take-btn").addEventListener("click", () => openControl("control"));
@@ -751,6 +822,30 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// O atlas de glifos do WebGL guarda cada combinação de glifo, cor, fundo e estilo em canvases na
+// memória do renderer, e só cresce (páginas de 512 px que se juntam até o limite da GPU). Passando
+// de ~32 MB, ele é limpo e refeito sob demanda com o que está na tela (DECISOES.md, RAM).
+const ATLAS_LIMIT = 2048 * 2048 * 2;
+function watchAtlas(webgl) {
+  const pages = new Set();
+  let pending = 0;
+  const check = () => {
+    pending = 0;
+    let pixels = 0;
+    for (const c of pages) pixels += c.width * c.height;
+    if (pixels > ATLAS_LIMIT) term.clearTextureAtlas();
+  };
+  const later = () => {
+    if (!pending) pending = setTimeout(check, 1000);
+  };
+  webgl.onAddTextureAtlasCanvas((c) => {
+    pages.add(c);
+    later();
+  });
+  webgl.onRemoveTextureAtlasCanvas((c) => pages.delete(c));
+  webgl.onChangeTextureAtlas(later);
+}
+
 // ------------------------------------------------------------------ início
 async function boot() {
   await document.fonts.load(`16px ${FONT}`).catch(() => {});
@@ -758,6 +853,7 @@ async function boot() {
   try {
     const webgl = new WebglAddon();
     webgl.onContextLoss(() => webgl.dispose());
+    watchAtlas(webgl);
     term.loadAddon(webgl);
   } catch {
     /* sem WebGL: fica o renderizador DOM */
