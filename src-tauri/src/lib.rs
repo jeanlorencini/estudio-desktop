@@ -72,6 +72,14 @@ fn focus_ui(app: &AppHandle) {
     }
 }
 
+/// Traz a janela de volta e põe o teclado no terminal (depois de diálogos externos).
+fn focus_window(app: &AppHandle) {
+    if let Some(w) = app.get_window("main") {
+        let _ = w.set_focus();
+    }
+    focus_ui(app);
+}
+
 // ---------------------------------------------------------------- painel BgDesk
 
 fn apply_panel(app: &AppHandle, panel: &Panel) {
@@ -247,6 +255,8 @@ async fn pick_folder(webview: Webview, app: AppHandle) -> Result<Option<String>,
         dialog = dialog.set_parent(&w);
     }
     let picked = dialog.blocking_pick_folder();
+    // O seletor externo (no Windows do usuário, o rustyfiles) devolve o foco a outra janela.
+    focus_window(&app);
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
@@ -264,7 +274,9 @@ async fn confirm_restart(webview: Webview, app: AppHandle, folder: String) -> Re
     if let Some(w) = app.get_window("main") {
         dialog = dialog.parent(&w);
     }
-    Ok(dialog.blocking_show())
+    let ok = dialog.blocking_show();
+    focus_window(&app);
+    Ok(ok)
 }
 
 #[tauri::command]
