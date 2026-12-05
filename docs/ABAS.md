@@ -2,7 +2,7 @@
 
 Análise da tarefa [TAREFA-ABAS.md](../TAREFA-ABAS.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Abas de projeto".
 
-**Situação:** primeiro turno. Fiz as medições, li o código do OhMyGame e tomei as decisões técnicas. Ainda falta implementar, e as perguntas de produto estão na seção 6.
+**Situação:** implementado e testado (versão 0.3.0). As respostas do Jean estão na seção 6 (1a, 2a, 3a, 4a) e nas decisões de produto 9 a 12 do DECISOES.md. Os testes e a RAM estão no [RELATORIO.md](../RELATORIO.md). A seção 7 diz o que mudou em relação a este plano por causa dos testes.
 
 ## 1. Diagnóstico do modelo atual
 
@@ -186,7 +186,7 @@ Não contam como ocupada: `done`, `error`, `idle` e estúdio encerrado.
 | 6. Título sem ler o arquivo inteiro | `conversation-cache.js`: 64 KB do começo e 64 KB do fim | **Copiado** para a lista de recentes e a dica da aba. O começo dá o cabeçalho e a primeira mensagem; o fim dá o `/name` mais recente e a data. Arquivos reais chegam a 26 MB. |
 | 7. Menos trabalho com a janela oculta | Renderer só atualiza ao ficar visível, no máximo a cada 60 s | **Copiado:** com a janela minimizada ou escondida, o ciclo do painel roda a cada 60 s e não a cada 1 s, e acorda na hora quando a janela volta. Os relatórios do pi chegam pelo próprio terminal e não dependem desse ciclo. |
 
-## 6. Perguntas de produto
+## 6. Perguntas de produto (respondidas: 1a, 2a, 3a, 4a)
 
 1. **Fechar uma aba (ou a janela) com algo em andamento.** "Em andamento" é a definição de ocupada da seção 4.
    - (a) Confirma só quando a aba está ocupada e diz o motivo ("O agente está trabalhando", "Há texto não enviado", "Um servidor do projeto está rodando"). Aba parada fecha direto, e a conversa fica salva.
@@ -209,3 +209,28 @@ Não contam como ocupada: `done`, `error`, `idle` e estúdio encerrado.
      - outro estúdio, no Windows Terminal por exemplo, conversou na mesma pasta depois;
      - o Jean usou `/resume` para voltar a uma conversa antiga e ainda não mandou mensagem nela.
      - O `estudio.cmd` continua sem alteração, porque ele repassa `%*`.
+
+## 7. O que mudou em relação ao plano (achado nos testes)
+
+- **WebGL só na aba ativa vazava memória.** Descartar e recriar o contexto a cada troca deixava a GPU do WebView2 crescendo: de 214 para 366 MB de commit em 10 trocas. Agora cada aba viva tem o seu contexto, e ele é devolvido na hora (`WEBGL_lose_context`) quando a aba é solta ou fechada. Detalhes em DECISOES.md.
+- **Uma queda reabre sozinha a mesma conversa**, até 3 vezes em 5 minutos. Sem isso, o limite de quedas do OhMyGame nunca teria efeito, porque nada relançava sozinho.
+- **Janela escondida:** o `is_visible()` do Tauri não vê uma janela escondida por fora. O Rust pergunta ao Windows (`IsWindowVisible`) e confere a cada segundo, para os quadros voltarem assim que a janela reaparece.
+- **Texto não enviado:** as respostas do terminal às consultas do pi passavam por "texto digitado". Agora tudo o que começa com ESC fica fora da conta, menos a colagem.
+- **Atalhos:** o mesmo `keydown` era tratado no terminal e de novo na janela, e com duas abas Ctrl+Tab parecia não fazer nada.
+
+### Diagnóstico rápido depois da implementação
+
+- **ux-heuristics: 9/10.**
+  - Nielsen 1: cada aba mostra o estado dela (trabalhando, teste visual, precisa de você, terminou, solta, caiu), e a dica diz em palavras.
+  - Nielsen 3: fechar aba parada não pergunta; com algo em andamento, pergunta e diz o motivo.
+  - Nielsen 4: atalhos do Windows Terminal e clique do meio para fechar.
+  - Nielsen 6: recentes com o título da conversa, no "+" e na tela inicial.
+  - Nielsen 9: o cartão da queda diz o que houve e oferece "Tentar de novo".
+  - O ponto que falta: com muitas abas, a barra rola, e uma aba fora da vista que precisa de você só aparece rolando. O anúncio para leitor de tela cobre só quem usa leitor de tela.
+- **design-everyday-things: 9/10.**
+  - Modelo conceitual: cada aba é um projeto com o seu estúdio, e a conversa volta.
+  - Feedback: "Continuando a conversa…" enquanto reabre, cerca de 0,7 s.
+  - Restrição: o mesmo projeto não abre em duas abas; o recente aparece como "aberta" e leva à aba.
+  - Mapeamento: o painel é sempre da aba à vista.
+  - O mesmo ponto da barra rolando tira 1.
+

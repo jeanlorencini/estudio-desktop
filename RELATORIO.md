@@ -1,10 +1,116 @@
 # Relatório: Estúdio Desktop
 
-App Tauri 2 para Windows 11. À esquerda fica um terminal real (xterm.js com ConPTY) que executa `estudio.cmd` sem alteração. À direita, um painel recolhível mostra **a tela que o agente desta sessão está usando agora**: o navegador do Playwright ou a camada do BgDesk desta sessão, ao vivo. As escolhas técnicas e as decisões de produto estão em [DECISOES.md](DECISOES.md). A análise do painel, com as skills de UX, está em [docs/PAINEL.md](docs/PAINEL.md).
+App Tauri 2 para Windows 11.
 
-**Instalador:** `src-tauri\target\release\bundle\nsis\Estudio Desktop_0.2.0_x64-setup.exe` (1,8 MB, NSIS, por usuário, pt-BR). Para gerar de novo: `npm install` e `npm run build`. **Ainda não foi instalado.** O Jean estava usando a versão 0.1.0 instalada, e o teste do instalador fica pendente (ver o fim deste relatório).
+- **Abas de projeto.** Cada aba é um projeto com o seu terminal real (xterm.js com ConPTY) rodando `estudio.cmd` sem alteração, e a última conversa de cada projeto continua.
+- **Painel recolhível, à direita.** Mostra a tela que o agente da aba ativa está usando: o navegador do Playwright ou a camada do BgDesk dela, ao vivo.
 
-## O que mudou nesta entrega (painel da sessão)
+As escolhas técnicas e as decisões de produto estão em [DECISOES.md](DECISOES.md). As análises com as skills de UX estão em [docs/ABAS.md](docs/ABAS.md) e [docs/PAINEL.md](docs/PAINEL.md).
+
+**Instalador:** `src-tauri\target\release\bundle\nsis\Estudio Desktop_0.3.0_x64-setup.exe` (1,9 MB, NSIS, por usuário, pt-BR). Para gerar de novo: `npm install` e `npm run build`.
+
+**Ainda não foi instalado.** O app 0.2.0 do Jean (`%LOCALAPPDATA%\Estudio Desktop\estudio-desktop.exe`, PID 65452) estava aberto durante toda a sessão, então o teste do instalador fica pendente (ver o fim).
+
+## O que mudou nesta entrega (abas)
+
+| Antes (0.2.0) | Agora (0.3.0) |
+|---|---|
+| Uma pasta por vez; trocar de projeto encerrava o agente | **Abas**: cada projeto tem o seu estúdio, e todos continuam rodando quando a aba não está à vista |
+| O estúdio começava uma conversa nova | **A última conversa continua.** Ao abrir um projeto, `estudio.cmd -c`. Aba solta, restaurada ou que caiu volta à conversa exata, `estudio.cmd --session <id>`, com o id informado pelo próprio pi (decisão de produto 12). |
+| Só a última pasta era lembrada | **Recentes**, até 10, no "+" e na tela inicial, com o título da conversa (lido em 64 KB do começo e do fim do arquivo) e "há 2 h" |
+| Fechar a janela sempre perguntava | **Pergunta só se alguma aba estiver ocupada**, dizendo o motivo: agente trabalhando, teste visual aberto, texto não enviado, processo do projeto rodando. O mesmo vale para fechar uma aba (decisão 9). |
+| — | **As abas voltam ao reabrir o app**, na mesma ordem. Só a ativa liga o estúdio; as outras voltam soltas (decisão 10). Sem limite de abas: a barra rola (decisão 11). |
+| — | **Aba parada sai da memória, como no OhMyGame.** Aba de fundo parada há 10 min é solta, e só uma aba de fundo ociosa continua viva. Ao abrir uma aba solta, o estúdio volta à mesma conversa em ~0,7–0,9 s. |
+| — | **Sinal em cada aba**: trabalhando, teste visual, precisa de você, terminou sem você ver, solta, caiu. Nada troca de aba sozinho. |
+| — | **Limite de quedas**: uma queda reabre sozinha a mesma conversa, até 3 vezes em 5 min; depois a aba para e mostra o erro com "Tentar de novo". |
+| O painel parava com a janela minimizada | Para também com a janela **escondida**, e o ciclo do painel roda a cada 60 s com a janela oculta |
+| — | Atalhos do Windows Terminal: Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T (abrir projeto), Ctrl+Shift+W (fechar aba); clique do meio fecha a aba |
+
+O estado de cada aba vem do próprio pi, pelo Program Status (OSC 7501, ligado por `PI_PROGRAM_STATUS=1`). O id da conversa vem do Program Resume (OSC 7577), assinado com um token aleatório por sessão. Os dois são ajustes documentados do pi; nada no pi nem no `.pi-estudio` mudou.
+
+## Como foi testado
+
+- **Exe de release, de verdade.** Cada instância rodou numa área de trabalho Win32 oculta (`scripts/desktop-oculto.ps1`), com o perfil de teste próprio (`ESTUDIO_DESKTOP_PERFIL`) e a porta de depuração do WebView2. Três projetos de teste ficaram em `%TEMP%\estudio-abas\abas-a|b|c`.
+- **Entrada real.** Cliques e teclas pelo DevTools (`Input.dispatchMouseEvent`/`dispatchKeyEvent`). Os diálogos nativos foram lidos com UI Automation e respondidos com `TDM_CLICK_BUTTON` por um auxiliar rodando dentro da própria área oculta. Fechar a janela foi um `WM_CLOSE` mandado de lá, como o clique no X.
+- **O agente real de cada aba fez o trabalho:** comandos bash, `browser_navigate` do Playwright e `ask_user` do BgDesk.
+- **O app instalado do Jean e a árvore dele não foram tocados.** Antes de cada passo que mexia em processos, conferi o PID dele, e só encerrei PIDs abertos pelos testes, sempre conferidos pela hora de criação.
+- Uma ponte só para os testes (`globalThis.__TEST_BRIDGE__`: estado das abas, texto do terminal, relógio de soltura encurtado). O uso normal não depende dela.
+- 19 testes de unidade no Rust: leitura dos relatórios do pi cortados entre pedaços, `mac` e id inválidos recusados, migração da config, recentes, título da conversa. Clippy sem avisos.
+
+## Testes obrigatórios
+
+| Item | Resultado | Evidência |
+|---|---|---|
+| **Duas abas trabalhando ao mesmo tempo**, cada uma com a sua conversa | **Passou** | A e B rodaram `sleep 12` ao mesmo tempo. As duas ficaram em `working` juntas, com ids de sessão diferentes (`01a24639-fce0…` e `01a24639-b062…`). Cada terminal terminou com a sua resposta ("feito A", "feito B"). A, de fundo, ficou marcada "terminou" ([captura](docs/evidencias/abas-duas-trabalhando.png)). |
+| **Fechar e reabrir o app**: cada projeto retoma a última conversa | **Passou** | Janela fechada com `WM_CLOSE`, sem aba ocupada: fechou direto. As 3 abas voltaram na ordem. A ativa ligou sozinha e as outras voltaram soltas. Cada uma reabriu com `estudio.cmd --session <id dela>` (conferido na linha de comando do `cmd.exe`), e o terminal mostrou a conversa certa ("oi C", "pronto-A", "feito B"). |
+| **Fechar uma aba** não deixa órfão e não afeta as outras | **Passou** | Árvore do app fotografada antes e depois (PID e hora de criação). Aba parada: 11 processos encerrados, 0 órfãos. Aba com o Chromium aberto (confirmando no diálogo): 19 processos, 8 deles do Chromium, 0 órfãos. Aba com pedido de ajuda do BgDesk: 12 processos, 0 órfãos, e o visualizador fechou. Nas três vezes, a outra aba continuou viva, com o navegador dela. |
+| **Aba com teste visual enquanto outra está ativa**: o painel não troca de sessão | **Passou** | O agente de A abriu o navegador com A de fundo. B continuou ativa, com "Nada visual agora". A ganhou o ícone de tela ([captura](docs/evidencias/abas-teste-visual-de-fundo.png)). Ao abrir A, o painel, que estava fechado em B, abriu sozinho com "Navegador · ao vivo" ([captura](docs/evidencias/abas-painel-segue-a-aba.png)). O mesmo com o `ask_user` do BgDesk: B de fundo ficou com o "!" amarelo, sem trocar de aba ([captura](docs/evidencias/abas-ajuda-de-fundo.png)); ao abrir B, o visualizador abriu na camada dela. |
+| **Token do BgDesk** fora de logs, arquivos e interface | **Passou** | Busca pelo valor real de `web.token` (passado por substituição de processo, sem imprimir), com 0 ocorrências em: repositório (fora `target`/`node_modules`), histórico do git, exe de release e instalador 0.3.0 finais, pasta de teste inteira (perfis do WebView2 com as instâncias fechadas, `config.json`, registros, capturas, projetos) e conversas dos projetos de teste. Controle positivo: o mesmo grep acha o `web.token`. A URL do visualizador exposta pelo DevTools é `/#/layer/<chave>`, sem o `?t=`. |
+| **Instalador** | **Pendente** | Gerado (0.3.0). Não instalado: o app 0.2.0 do Jean estava aberto (ver o fim). |
+
+## Outros testes
+
+| Item | Resultado |
+|---|---|
+| `-c` numa pasta sem conversa | Abriu uma conversa nova (abas-c), e o arquivo só apareceu depois da primeira mensagem. Reabrir pelo menu um projeto com conversa (`-c`) retomou a conversa dele. |
+| Uma aba de fundo ociosa no máximo | Com A ativa, B e C paradas de fundo, a de `idleSince` mais antigo foi solta na hora da troca (primeiro C, depois A). Abas com texto não enviado não contaram. |
+| Relógio de soltura | Com o relógio encurtado para 15 s pela ponte de teste (o normal é 10 min), a única aba de fundo ociosa foi solta em 10 s, na varredura seguinte. A dica diz "Solta às 09:53 para liberar memória. Clique para continuar a conversa." ([captura](docs/evidencias/abas-soltas.png)). |
+| Reabrir uma aba solta | Pronta (primeiro relatório do pi) em **693, 701, 741, 775, 786, 838 e 886 ms**. A conversa já está desenhada nesse momento. "Continuando a conversa…" aparece enquanto isso. |
+| Limite de quedas | Matei à força o pi de uma aba (processo de teste) 3 vezes. Nas duas primeiras, a aba reabriu sozinha a mesma conversa. Na terceira, parou, com o "×" vermelho e o cartão "O estúdio desta aba caiu" ([captura](docs/evidencias/abas-caiu.png); a mensagem cortada no terminal foi corrigida depois da captura). Nenhum servidor MCP ficou órfão. |
+| Crash do app | Matei à força só o processo do app (sem `/t`), com o Chromium aberto numa aba: os 26 processos da árvore terminaram em menos de 3 s. |
+| Fechar a janela com aba ocupada | O diálogo listou só a aba ocupada, com o motivo ("abas-a: há um teste visual aberto"). "Cancelar" manteve o app, e o diálogo de reserva do Rust não apareceu. "Fechar o Estúdio" fechou: 40 processos, 0 órfãos. |
+| Janela minimizada | Quadros do painel: ~8/s com a janela à vista, **0** minimizada, e voltaram ao restaurar. `document.visibilityState` muda com o minimizar. |
+| Janela escondida (`SW_HIDE`) | **0** quadros escondida; voltaram sozinhos ao mostrar. Precisou de duas correções, descritas abaixo. |
+| Atalhos | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T (o menu abre com o foco em "Abrir pasta…", com setas e Esc) e Ctrl+Shift+W (com o diálogo quando a aba está ocupada). |
+| Tela inicial e menu | Recentes com "aberta" para as abas abertas ([início](docs/evidencias/abas-inicio.png), [menu](docs/evidencias/abas-menu.png)). |
+
+## RAM
+
+Critério: **o app sozinho até 300 MB** (WS privado ou commit) com 3 abas. Valores em MB, com `scripts/medir-ram.ps1 -ProcId <PID de teste>`. "App" é o exe, o WebView2 e os OpenConsole; "Estúdios" é a soma das árvores dos `cmd.exe` das abas.
+
+| Situação | App: WS privado | App: commit | Estúdios: WS privado | Estúdios: commit |
+|---|---|---|---|---|
+| 1 aba | 99,6 | 222,4 | 192,5 | 308,8 |
+| 2 abas | 106,5 | 226,6 | 382,9 | 607,0 |
+| 3 abas vivas (antes da correção do WebGL) | 110,0 | 229,8 | 576,5 | 911,8 |
+| **3 abas vivas, build final** (cada uma com o seu WebGL) | **112,5–114,3** | **267,2–269,9** | 574,6–575,2 | 906–915 |
+| 3 abas, 2 soltas, build final, depois de 20 trocas e 5 ciclos de soltar e reabrir | 111,0 | 233,6 | 193,1 | 308,5 |
+| 2 abas (1 solta), parado 6 min, build final | 103,4–109,3 | 240,4–257,0 | — | — |
+
+**Resultado:** o app ficou dentro do limite em todas as medições da build final; o pior caso medido foi 270 MB de commit, com 3 abas vivas. Cada estúdio custa ~190 MB privados parado (mais ~235 com o Chromium aberto), e soltar uma aba devolve isso. Sem a soltura, 3 abas somariam 576 MB privados de estúdios; com 2 soltas, 193.
+
+## Encontrado e corrigido nos testes
+
+- **WebGL trocado a cada aba vazava memória.** O plano era dar WebGL só à aba ativa. Medido: 10 trocas levaram a GPU do WebView2 de 214 para 366 MB de commit, e o app chegou a 286 MB. Agora cada aba viva fica com o seu contexto, e ele é devolvido na hora (`WEBGL_lose_context`) quando a aba é solta ou fechada. Depois da correção, 20 trocas: GPU estável em 157. Cinco ciclos de soltar e reabrir: baixou para 118.
+- **"Texto não enviado" sem ninguém digitar.** As respostas do terminal às consultas do pi (OSC 11, atributos) passam pelo `onData`. Agora tudo o que começa com ESC fica fora, menos a colagem.
+- **O limite de quedas nunca dispararia**, porque nada relançava sozinho depois de uma queda. Agora uma queda reabre a mesma conversa, até 3 vezes em 5 min.
+- **Janela escondida:** o `is_visible()` do Tauri não vê uma janela escondida por fora, e os quadros continuavam (47 em 6 s). Agora o Rust pergunta ao Windows (`IsWindowVisible`). E, como esconder não dispara o `visibilitychange`, a visibilidade é conferida a cada segundo: antes, os quadros demoravam até 60 s para voltar.
+- **Atalho tratado duas vezes** (terminal e janela): com duas abas, Ctrl+Tab parecia não fazer nada.
+- **Título da conversa com o `<editor-context>`** que a extensão do estúdio cola na mensagem: cortado.
+
+## Incidente durante os testes
+
+Numa tentativa de responder o diálogo nativo, usei por engano `SendKeys` (que usa `SendInput`) dentro do auxiliar. Isso manda a tecla para a área de trabalho de entrada, ou seja, a tela do Jean, não a oculta. **Um Enter pode ter chegado à janela que estava em primeiro plano na tela do Jean por volta das 09:47 (entre 09:46:34 e 09:47:58).** Assim que percebi, troquei por `TDM_CLICK_BUTTON` mandado só para a janela do diálogo, e o auxiliar não usa mais nenhuma entrada global.
+
+## Pendências e limitações
+
+- **Teste do instalador 0.3.0 pendente.** O `estudio-desktop.exe` de `%LOCALAPPDATA%\Estudio Desktop` (0.2.0, PID 65452) estava rodando, e por isso não instalei. Quando o Jean fechar o app:
+  1. Rodar `Estudio Desktop_0.3.0_x64-setup.exe`.
+  2. Abrir pelo Menu Iniciar. O `lastFolder` da 0.2.0 vira a primeira aba e o primeiro recente.
+  3. Abrir um segundo projeto pelo "+".
+  4. Fechar e reabrir o app, e conferir que as conversas voltam.
+  5. Medir com `scripts/medir-ram.ps1 -ProcId <PID>`.
+- **Com muitas abas, a barra rola.** Uma aba fora da vista que precisa de você só aparece rolando a barra (o leitor de tela anuncia).
+- **Estúdio aberto fora do app na mesma pasta:** o app não detecta. Abrir esse projeto pelo seletor ou pelos recentes usa `-c`, que pode pegar a conversa que o outro estúdio está usando. As abas soltas e restauradas não têm o problema, porque voltam pelo id.
+- **Depois de `/new`**, enquanto a conversa nova não tem mensagem, o pi ainda não informou o id dela, e a aba volta à conversa anterior se for solta nesse intervalo. É o mesmo que o `-c` faria.
+- **Texto não enviado** é uma regra conservadora: digitar e apagar tudo deixa a aba marcada como ocupada até o próximo Enter ou Ctrl+C. Isso só adia a soltura e faz o fechamento perguntar.
+- Os testes foram numa área de trabalho oculta, não na tela do Jean.
+
+---
+
+# Entrega anterior: painel da sessão (0.2.0)
+
+## O que mudou (painel da sessão)
 
 | Antes | Agora |
 |---|---|
@@ -101,11 +207,7 @@ O terminal (pi 1.8 com digitação, acentos, redimensionamento, Ctrl+C/Ctrl+V co
 
 ## Pendências e limitações
 
-- **Teste do instalador 0.2.0 pendente.** Pedido do Jean: o app 0.1.0 está em uso, com uma sessão do estúdio, e não foi instalado por cima nem desinstalado. Quando ele fechar o app:
-  1. Rodar `Estudio Desktop_0.2.0_x64-setup.exe`.
-  2. Abrir pelo Menu Iniciar.
-  3. Pedir ao agente um teste com o Playwright e um com o BgDesk, e conferir que o painel abre sozinho.
-  4. Medir com `scripts/medir-ram.ps1`.
+- O instalador 0.2.0 foi instalado pelo Jean depois desta entrega.
 - **A porta de depuração do navegador do agente**, sem senha, fica aberta em 127.0.0.1 enquanto ele está aberto. Qualquer programa local, de qualquer usuário desta máquina, pode comandá-lo. Esse risco foi aceito na decisão 8 e está detalhado em DECISOES.md. O app só abre a porta se o Playwright do estúdio usar `--isolated`.
 - **Só sessões abertas pelo app aparecem no painel.** Um estúdio aberto no Windows Terminal não tem `PLAYWRIGHT_MCP_CONFIG` e não é descendente do app.
 - **O controle pelo visualizador do BgDesk é em inglês e pede um segundo clique ("Take over")**, porque a página é do BgDesk e a decisão 3 proíbe injetar script nela. A barra do app explica o passo.
