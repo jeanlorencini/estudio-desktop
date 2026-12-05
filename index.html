@@ -12,6 +12,16 @@
       <button id="new-tab" class="bar-btn icon-btn" title="Abrir um projeto numa aba nova (Ctrl+Shift+T)" aria-label="Abrir projeto" aria-haspopup="menu" aria-expanded="false">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
       </button>
+      <div id="chat-bar" hidden>
+        <button id="chat-btn" class="bar-btn" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-chat" /></svg>
+          <span id="chat-title">Conversa</span>
+          <svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" /></svg>
+        </button>
+        <button id="new-chat" class="bar-btn icon-btn" title="Novo chat neste projeto (Ctrl+Shift+N)" aria-label="Novo chat neste projeto">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-chat-new" /></svg>
+        </button>
+      </div>
       <span class="spacer"></span>
       <span id="src-status" class="status" data-state="none" role="status" aria-live="polite">
         <i class="dot"></i><span id="src-status-text">Nada visual agora</span>
@@ -39,7 +49,7 @@
         <div id="welcome" hidden>
           <div class="card wide">
             <h1>Estúdio</h1>
-            <p id="welcome-text">Abra a pasta de um projeto. Cada projeto fica numa aba, com o seu estúdio, e a última conversa dele continua.</p>
+            <p id="welcome-text">Abra a pasta de um projeto. Cada projeto fica numa aba e a última conversa dele continua. Dentro da aba, você começa chats novos e alterna entre eles.</p>
             <div class="actions">
               <button id="welcome-btn" class="primary">Abrir pasta do projeto</button>
             </div>
@@ -116,10 +126,24 @@
       </div>
     </div>
 
+    <div id="chat-menu" role="menu" aria-labelledby="chat-menu-title" hidden>
+      <button class="menu-item new-chat-item" role="menuitem">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-chat-new" /></svg>
+        <span class="mi-name">Novo chat</span><kbd>Ctrl+Shift+N</kbd>
+      </button>
+      <div class="recent-list">
+        <h3 id="chat-menu-title">Conversas</h3>
+        <div class="chat-items"></div>
+      </div>
+      <p class="chat-note">Trocar de chat não interrompe o anterior. Chats parados em segundo plano são fechados sozinhos para liberar memória; a conversa continua aqui.</p>
+    </div>
+
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="i-browser" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M1.5 5.5h13M4 4h.01M6 4h.01" /></symbol>
       <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" /><path d="M5.5 13.5h5M8 11v2.5" /></symbol>
       <symbol id="i-screen" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="9" rx="1.2" /><path d="M6 14h4" /></symbol>
+      <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z" /></symbol>
+      <symbol id="i-chat-new" viewBox="0 0 16 16"><path d="M13.5 8v3H7l-3 2.5V11H2.5V3.5H8" /><path d="M12 1.5v5M9.5 4h5" /></symbol>
       <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.5 10.2A5 5 0 0 1 5.8 3.5a5 5 0 1 0 6.7 6.7z" /></symbol>
     </svg>
 

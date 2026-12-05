@@ -123,6 +123,59 @@ pub fn conversation_title(file: &Path) -> Option<String> {
     None
 }
 
+/// Uma conversa do projeto, para o seletor de conversas (docs/CHATS.md).
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatInfo {
+    pub id: String,
+    pub title: Option<String>,
+    pub last_ms: u64,
+}
+
+/// Id da conversa pelo nome do arquivo do pi (`<data>_<id>.jsonl`).
+fn id_from_name(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?;
+    let id = stem.rsplit_once('_').map(|(_, id)| id)?;
+    crate::pty::valid_session_id(id).then(|| id.to_string())
+}
+
+/// Arquivo da conversa `id` na pasta de sessões do projeto, se já existir (o pi só grava depois
+/// da primeira mensagem).
+pub fn session_file(folder: &str, id: &str) -> Option<PathBuf> {
+    let dir = sessions_dir(folder)?;
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().map(|x| x == "jsonl").unwrap_or(false) && id_from_name(p).as_deref() == Some(id))
+}
+
+/// As conversas do projeto, da mais recente para a mais antiga, até `limit`. Como o OhMyGame, a
+/// lista não carrega conversa: só 64 KB do começo e do fim de cada arquivo listado.
+pub fn chats(folder: &str, limit: usize) -> Vec<ChatInfo> {
+    let Some(dir) = sessions_dir(folder) else { return Vec::new() };
+    chats_in(&dir, limit)
+}
+
+fn chats_in(dir: &Path, limit: usize) -> Vec<ChatInfo> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<(PathBuf, String, u64)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension().map(|x| x != "jsonl").unwrap_or(true) {
+                return None;
+            }
+            let id = id_from_name(&p)?;
+            let m = e.metadata().ok()?.modified().ok()?;
+            Some((p, id, m.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64))
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.2));
+    files.truncate(limit);
+    files.into_iter().map(|(p, id, last_ms)| ChatInfo { title: conversation_title(&p), id, last_ms }).collect()
+}
+
 pub fn info(folder: &str) -> RecentInfo {
     let name = Path::new(folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| folder.to_string());
     let newest = sessions_dir(folder).and_then(|d| newest_session(&d));
@@ -160,6 +213,25 @@ mod tests {
         let named = r#"{"type":"session_info","name":"Tarefas v2"}"#;
         std::fs::write(&f, format!("{header}\n{user}\n{big}\n{named}\n")).unwrap();
         assert_eq!(conversation_title(&f).as_deref(), Some("Tarefas v2"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chats_newest_first_by_file_name_id() {
+        let dir = std::env::temp_dir().join(format!("estudio-chats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = "01a24566-a4dd-74dc-8f59-2a6d529db5ec";
+        let b = "01a24639-b062-7000-8000-000000000001";
+        let user = |t: &str| format!("{{\"type\":\"session\"}}\n{{\"type\":\"message\",\"message\":{{\"role\":\"user\",\"content\":\"{t}\"}}}}\n");
+        std::fs::write(dir.join(format!("2026-12-05T08-51-24-510Z_{a}.jsonl")), user("primeiro")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join(format!("2026-12-05T09-00-00-000Z_{b}.jsonl")), user("segundo")).unwrap();
+        std::fs::write(dir.join("lixo.jsonl"), "x").unwrap();
+        std::fs::write(dir.join("x_../../a.jsonl".replace('/', "")), "x").unwrap();
+        let list = chats_in(&dir, 10);
+        assert_eq!(list.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![b, a]);
+        assert_eq!(list[0].title.as_deref(), Some("segundo"));
+        assert_eq!(chats_in(&dir, 1).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

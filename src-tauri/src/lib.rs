@@ -389,6 +389,13 @@ fn recent_list(webview: Webview, state: State<'_, AppState>) -> Result<Vec<recen
     Ok(folders.iter().map(|f| recentes::info(f)).collect())
 }
 
+/// Conversas do projeto para o seletor de conversas (64 KB do começo e do fim de cada arquivo).
+#[tauri::command(async)]
+fn chat_list(webview: Webview, folder: String) -> Result<Vec<recentes::ChatInfo>, String> {
+    ensure_ui(&webview)?;
+    Ok(recentes::chats(&folder, 40))
+}
+
 /// Libera a trava do seletor de pasta mesmo se o diálogo falhar.
 struct PickGuard<'a>(&'a AtomicBool);
 impl Drop for PickGuard<'_> {
@@ -515,10 +522,15 @@ fn pty_start(
     let root: Arc<OnceLock<(u32, u64)>> = Arc::new(OnceLock::new());
     let (app_report, tab_report, root_report) = (app.clone(), tab.clone(), root.clone());
     let (app_exit, tab_exit) = (app.clone(), tab.clone());
+    // Conversa sem arquivo (chat novo, ainda sem mensagem): `--session-id` cria com o mesmo id,
+    // onde `--session` sairia com "No session found" (docs/CHATS.md).
+    let session = session.filter(|s| pty::valid_session_id(s));
+    let new_id = session.as_deref().is_some_and(|id| recentes::session_file(&folder, id).is_none());
     let session = pty::spawn(
         generation,
         &folder,
         session.as_deref(),
+        new_id,
         cols,
         rows,
         playwright.as_deref(),
@@ -854,6 +866,7 @@ pub fn run() {
             init,
             tabs_save,
             recent_list,
+            chat_list,
             pick_folder,
             confirm,
             set_title,

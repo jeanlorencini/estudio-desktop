@@ -213,14 +213,16 @@ fn random_token() -> String {
 
 // ---------------------------------------------------------------- sessão
 
-/// Inicia o estúdio na pasta: `--session <id>` para voltar à conversa exata, senão `-c`
-/// (a última conversa da pasta). `on_data` recebe a saída bruta; `on_report` os relatórios do pi;
+/// Inicia o estúdio na pasta: `--session <id>` para voltar à conversa exata; com `new_id`,
+/// `--session-id <id>` (abre a conversa com esse id ou cria uma nova com ele, docs/CHATS.md);
+/// sem id, `-c` (a última conversa da pasta). `on_data` recebe a saída bruta; `on_report` os relatórios do pi;
 /// `on_exit` o código de saída.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn(
     generation: u64,
     folder: &str,
     session: Option<&str>,
+    new_id: bool,
     cols: u16,
     rows: u16,
     playwright_config: Option<&std::path::Path>,
@@ -241,7 +243,7 @@ pub fn spawn(
     cmd.arg(script.as_os_str());
     match session.filter(|s| valid_session_id(s)) {
         Some(id) => {
-            cmd.arg("--session");
+            cmd.arg(if new_id { "--session-id" } else { "--session" });
             cmd.arg(id);
         }
         None => cmd.arg("-c"),
