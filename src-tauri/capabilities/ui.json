@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ui",
+  "description": "Só a interface local (webview 'ui') fala com o processo. O painel do BgDesk (página remota) não tem nenhuma permissão.",
+  "webviews": ["ui"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

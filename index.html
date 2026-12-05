@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Estúdio</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header id="topbar">
+      <button id="folder-btn" class="bar-btn folder" title="Trocar a pasta do projeto">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z" /></svg>
+        <span id="folder-name">Escolher pasta…</span>
+      </button>
+      <span class="spacer"></span>
+      <span id="bg-status" class="status" data-state="checking" role="status" aria-live="polite">
+        <i class="dot"></i><span id="bg-status-text">BgDesk: verificando…</span>
+      </span>
+      <button id="panel-btn" class="bar-btn" aria-pressed="true" title="Mostrar ou esconder o painel do BgDesk (Ctrl+Shift+B)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
+        <span>Painel</span><kbd>Ctrl+Shift+B</kbd>
+      </button>
+    </header>
+
+    <main id="body">
+      <section id="term-wrap">
+        <div id="term"></div>
+        <div id="welcome" hidden>
+          <div class="card">
+            <h1>Estúdio</h1>
+            <p id="welcome-text">Escolha a pasta do projeto. O estúdio abre nela.</p>
+            <button id="welcome-btn" class="primary">Escolher pasta do projeto</button>
+            <p id="welcome-error" class="error" hidden></p>
+          </div>
+        </div>
+      </section>
+
+      <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Largura do painel" tabindex="-1"></div>
+
+      <aside id="panel">
+        <div id="panel-slot">
+          <div id="panel-msg" class="card">
+            <h2 id="panel-title">BgDesk</h2>
+            <p id="panel-text">Verificando o visualizador…</p>
+            <button id="panel-action" class="primary" hidden>Ligar o BgDesk</button>
+            <div id="panel-spinner" class="spinner" hidden></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
