@@ -76,10 +76,27 @@ pub fn valid_session_id(id: &str) -> bool {
 
 #[derive(Debug, PartialEq)]
 pub enum Report {
-    /// working | blocked | done | error | idle
+    /// working | done | error | idle
     Status(String),
+    /// O pi espera uma decisão (um diálogo aberto). `kind`: question | permission | auth; `message`:
+    /// a primeira linha do título do diálogo, limpa e curta (só texto, mostrado como texto).
+    Blocked { kind: Option<String>, message: Option<String> },
     /// Sessão em uso, com o PID do pi que mandou o relatório (conferido depois na árvore da aba).
     Session { pid: u32, id: String },
+}
+
+/// Texto do relatório para a interface: uma linha, sem caracteres de controle, até 160 caracteres.
+fn clean_message(text: &str) -> Option<String> {
+    let line: String = text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+    let one = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.is_empty() {
+        return None;
+    }
+    let mut out: String = one.chars().take(160).collect();
+    if one.chars().count() > 160 {
+        out.push('…');
+    }
+    Some(out)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -163,8 +180,17 @@ impl OscScanner {
 
     fn parse(&self, body: &str) -> Option<Report> {
         if let Some(rest) = body.strip_prefix("7501;") {
-            let state = rest.split(':').find_map(|kv| kv.strip_prefix("state="))?;
-            return matches!(state, "working" | "blocked" | "done" | "error" | "idle").then(|| Report::Status(state.to_string()));
+            let field = |name: &str| rest.split(':').find_map(|kv| kv.strip_prefix(name));
+            let state = field("state=")?;
+            if state == "blocked" {
+                let kind = field("kind=").filter(|k| matches!(*k, "question" | "permission" | "auth")).map(str::to_string);
+                let message = field("msg=")
+                    .and_then(|m| base64::engine::general_purpose::STANDARD.decode(m).ok())
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .and_then(|m| clean_message(&m));
+                return Some(Report::Blocked { kind, message });
+            }
+            return matches!(state, "working" | "done" | "error" | "idle").then(|| Report::Status(state.to_string()));
         }
         let rest = body.strip_prefix("7577;")?;
         if self.token.is_empty() {
@@ -353,6 +379,21 @@ mod tests {
         assert_eq!(r, vec![Report::Status("working".into()), Report::Status("done".into())]);
         assert!(s.feed(b"\x1b]7501;state=hacked\x07").is_empty());
         assert!(s.carry.is_empty());
+    }
+
+    #[test]
+    fn reads_blocked_with_kind_and_question() {
+        let mut s = OscScanner::new("t".into());
+        let msg = base64::engine::general_purpose::STANDARD.encode("Qual   layout?\u{7}\nlinha 2");
+        let r = s.feed(format!("\x1b]7501;state=blocked:app=pi:kind=question:msg={msg}\x1b\\").as_bytes());
+        assert_eq!(r, vec![Report::Blocked { kind: Some("question".into()), message: Some("Qual layout?".into()) }]);
+        let r = s.feed(b"\x1b]7501;state=blocked:kind=evil:msg=%%%\x07");
+        assert_eq!(r, vec![Report::Blocked { kind: None, message: None }]);
+        let long = base64::engine::general_purpose::STANDARD.encode("x".repeat(300));
+        match &s.feed(format!("\x1b]7501;state=blocked:msg={long}\x07").as_bytes())[0] {
+            Report::Blocked { message: Some(m), .. } => assert_eq!(m.chars().count(), 161),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

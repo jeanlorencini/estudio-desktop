@@ -459,6 +459,45 @@ fn set_title(webview: Webview, app: AppHandle, title: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Ícone sobreposto ao do app na barra de tarefas: um círculo amarelo com "!" (as cores da aba
+/// "esperando você"), desenhado aqui para não depender de arquivo.
+fn attention_icon() -> tauri::image::Image<'static> {
+    const N: usize = 32;
+    let mut rgba = vec![0u8; N * N * 4];
+    let c = (N as f32 - 1.0) / 2.0;
+    for y in 0..N {
+        for x in 0..N {
+            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
+            let bang = (14..=17).contains(&x) && ((6..=18).contains(&y) || (22..=25).contains(&y));
+            let px = if d > 15.5 {
+                [0, 0, 0, 0]
+            } else if d > 13.5 || bang {
+                [0x11, 0x11, 0x1b, 0xff] // borda escura (aparece sobre qualquer ícone) e o "!"
+            } else {
+                [0xf9, 0xe2, 0xaf, 0xff] // --yellow
+            };
+            rgba[(y * N + x) * 4..(y * N + x) * 4 + 4].copy_from_slice(&px);
+        }
+    }
+    tauri::image::Image::new_owned(rgba, N as u32, N as u32)
+}
+
+/// Algum chat espera uma decisão: ícone sobreposto na barra de tarefas enquanto esperar e, com
+/// `flash` e a janela fora de foco, o botão pisca até a janela voltar à frente (docs/AVISOS.md).
+#[tauri::command]
+fn attention(webview: Webview, app: AppHandle, waiting: u32, flash: bool) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    if let Some(w) = app.get_window("main") {
+        let _ = w.set_overlay_icon(if waiting > 0 { Some(attention_icon()) } else { None });
+        if waiting > 0 && flash && !w.is_focused().unwrap_or(false) {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        } else if waiting == 0 {
+            let _ = w.request_user_attention(None);
+        }
+    }
+    Ok(())
+}
+
 /// O PID do relatório de retomada é um processo da árvore desta sessão?
 fn in_tree(root: &OnceLock<(u32, u64)>, pid: u32) -> bool {
     // O pi manda o primeiro relatório ~0,7 s depois de abrir; a raiz já está guardada bem antes.
@@ -486,6 +525,11 @@ struct TabEvent {
     session_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<u32>,
+    /// Com `state = blocked`: question | permission | auth, e a pergunta (primeira linha do diálogo).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
 }
 
 /// Abre o estúdio de uma aba: `--session <id>` volta à conversa exata (aba solta ou restaurada,
@@ -539,20 +583,23 @@ fn pty_start(
         },
         move |report| {
             let ev = match report {
-                pty::Report::Status(s) => TabEvent { tab: tab_report.clone(), generation, state: Some(s), session_id: None, code: None },
+                pty::Report::Status(s) => TabEvent { tab: tab_report.clone(), generation, state: Some(s), session_id: None, code: None, kind: None, message: None },
+                pty::Report::Blocked { kind, message } => {
+                    TabEvent { tab: tab_report.clone(), generation, state: Some("blocked".into()), session_id: None, code: None, kind, message }
+                }
                 pty::Report::Session { pid, id } => {
                     // Só vale o relatório do pi desta aba (assinado com o token dela e vindo da árvore dela).
                     if !in_tree(&root_report, pid) {
                         return;
                     }
-                    TabEvent { tab: tab_report.clone(), generation, state: None, session_id: Some(id), code: None }
+                    TabEvent { tab: tab_report.clone(), generation, state: None, session_id: Some(id), code: None, kind: None, message: None }
                 }
             };
             let name = if ev.state.is_some() { "pty-status" } else { "pty-session" };
             let _ = app_report.emit_to(EventTarget::webview(UI), name, ev);
         },
         move |code| {
-            let ev = TabEvent { tab: tab_exit, generation, state: None, session_id: None, code };
+            let ev = TabEvent { tab: tab_exit, generation, state: None, session_id: None, code, kind: None, message: None };
             let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", ev);
         },
     )?;
@@ -867,6 +914,7 @@ pub fn run() {
             tabs_save,
             recent_list,
             chat_list,
+            attention,
             pick_folder,
             confirm,
             set_title,
