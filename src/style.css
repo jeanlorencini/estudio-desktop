@@ -64,8 +64,80 @@ body {
 .bar-btn:active { background: var(--surface1); }
 .bar-btn:disabled { opacity: 0.6; cursor: progress; }
 .bar-btn:focus-visible { outline: 2px solid var(--mauve); outline-offset: 1px; }
-.bar-btn.folder { max-width: 55%; }
-.bar-btn.folder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { padding: 0 6px; flex: none; }
+.icon-btn svg { stroke-width: 1.6; }
+.icon-btn[aria-expanded="true"] { background: var(--surface0); color: var(--text); }
+
+/* ---------- abas de projeto ---------- */
+#tabbar {
+  display: flex; align-items: stretch; gap: 2px; min-width: 0; flex: 0 1 auto; height: 100%;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--surface1) transparent;
+}
+.ptab {
+  position: relative; display: flex; align-items: center; flex: none; max-width: 240px; min-width: 0;
+  height: 100%; padding: 0 2px 0 10px; color: var(--subtext0); border-bottom: 2px solid transparent;
+}
+.ptab:hover { background: var(--base); color: var(--text); }
+.ptab[aria-selected="true"] { color: var(--text); background: var(--crust); border-bottom-color: var(--mauve); }
+.ptab-main {
+  display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 4px 0 0;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.ptab-main:focus-visible, .ptab-x:focus-visible { outline: 2px solid var(--mauve); outline-offset: -2px; border-radius: 4px; }
+.ptab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptab[data-signal="released"] .ptab-name, .ptab[data-signal="exited"] .ptab-name { color: var(--overlay0); }
+.ptab-x {
+  flex: none; width: 20px; height: 20px; display: grid; place-items: center; margin-left: 2px;
+  border: 0; border-radius: 4px; background: none; color: var(--overlay0); cursor: pointer; visibility: hidden;
+}
+.ptab-x svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+.ptab-x:hover { background: var(--surface1); color: var(--text); }
+/* Sem depender do hover: o "×" fica sempre visível na aba ativa e na aba com foco. */
+.ptab:hover .ptab-x, .ptab[aria-selected="true"] .ptab-x, .ptab:focus-within .ptab-x { visibility: visible; }
+
+/* Sinal de estado: um por aba. */
+.sig { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
+.sig svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.sig i { display: block; width: 7px; height: 7px; border-radius: 50%; }
+.ptab[data-signal="idle"] .sig i { background: var(--surface1); }
+.ptab[data-signal="working"] .sig i { background: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
+.ptab[data-signal="done"] .sig i { background: var(--mauve); }
+.ptab[data-signal="exited"] .sig i { border: 1.5px solid var(--overlay0); width: 8px; height: 8px; }
+.ptab[data-signal="visual"] .sig { color: var(--green); }
+.ptab[data-signal="released"] .sig { color: var(--overlay0); }
+.ptab[data-signal="needs"] .sig b {
+  width: 14px; height: 14px; border-radius: 50%; background: var(--yellow); color: var(--crust);
+  font: 700 10px/14px var(--ui-font); text-align: center;
+}
+.ptab[data-signal="needs"] .ptab-name { color: var(--yellow); }
+.ptab[data-signal="crashed"] .sig b, .ptab[data-signal="missing"] .sig b {
+  width: 14px; height: 14px; border-radius: 50%; background: var(--red); color: var(--crust);
+  font: 700 10px/14px var(--ui-font); text-align: center;
+}
+
+/* ---------- menu "+": abrir pasta e recentes ---------- */
+#menu {
+  position: fixed; z-index: 40; width: min(440px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 60px));
+  overflow-y: auto; padding: 6px; border: 1px solid var(--surface1); border-radius: 10px;
+  background: var(--mantle); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px;
+  border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.menu-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--blue); stroke-width: 1.3; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface0); outline: none; }
+.menu-item:disabled { cursor: default; opacity: 0.55; }
+.menu-item:disabled:hover { background: none; }
+.recent-list h3 { margin: 10px 10px 4px; font: 600 11px var(--ui-font); color: var(--overlay0); text-transform: uppercase; letter-spacing: 0.04em; }
+.recent { flex-direction: column; align-items: stretch; gap: 1px; }
+.recent .mi-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.recent .mi-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .mi-when { margin-left: auto; flex: none; font-size: 11px; color: var(--overlay0); }
+.recent .mi-when.open { color: var(--mauve); }
+.recent .mi-sub { font-size: 12px; color: var(--subtext0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .mi-path { font-size: 11px; color: var(--overlay0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-empty { margin: 4px 10px 8px; color: var(--overlay0); font-size: 12px; }
 #panel-btn[aria-pressed="true"] { color: var(--text); border-color: var(--surface0); }
 #panel-btn[aria-pressed="true"] svg path { stroke: var(--blue); }
 kbd {
@@ -89,9 +161,10 @@ kbd {
 /* ---------- corpo ---------- */
 #body { flex: 1; min-height: 0; display: flex; }
 #term-wrap { position: relative; flex: 1; min-width: 0; background: var(--crust); }
-/* Mesmo respiro do Windows Terminal (padding 8). */
-#term { position: absolute; inset: 8px; }
-#term .xterm-viewport { background: var(--crust) !important; }
+/* Um terminal por aba; só o da aba ativa aparece. Mesmo respiro do Windows Terminal (padding 8). */
+#term-host { position: absolute; inset: 0; }
+.term-pane { position: absolute; inset: 8px; }
+.term-pane .xterm-viewport { background: var(--crust) !important; }
 
 #splitter {
   flex: none;
@@ -196,7 +269,16 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
 .card h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
 .card p { margin: 0 0 16px; color: var(--subtext0); }
 .card .error { color: var(--red); margin-top: 12px; }
-#welcome { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--crust); }
+#welcome { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--crust); overflow-y: auto; padding: 24px; }
+.card.wide { max-width: 480px; width: 100%; }
+#welcome .recent-list { margin-top: 20px; text-align: left; border-top: 1px solid var(--surface0); padding-top: 6px; }
+/* Cartão sobre o terminal da aba: reabrindo, caiu, pasta sumiu. */
+#tab-overlay {
+  position: absolute; inset: 0; z-index: 15; display: grid; place-items: center; padding: 24px;
+  background: rgba(17, 17, 27, 0.86);
+}
+#tab-overlay.light { background: rgba(17, 17, 27, 0.55); }
+#tab-overlay .spinner { margin-bottom: 12px; }
 
 .primary {
   height: 34px;
@@ -235,7 +317,7 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .status .dot, .spinner { animation: none !important; }
+  .status .dot, .spinner, .sig i { animation: none !important; }
 }
 
 @media (max-width: 900px) {

@@ -35,160 +35,376 @@ const theme = {
 };
 
 const $ = (id) => document.getElementById(id);
-const termEl = $("term");
+const termHost = $("term-host");
 
-const term = new Terminal({
-  fontFamily: FONT,
-  fontSize: 16,
-  cursorStyle: "bar",
-  cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-  scrollback: 9001,
-  allowProposedApi: true,
-  theme,
-  windowsPty: { backend: "conpty", buildNumber: 26100 },
-  linkHandler: {
-    activate: (e, uri) => openLink(e, uri),
-    // Como o WT: mostra o destino do link antes do Ctrl+clique.
-    hover: (_e, uri) => (termEl.title = `${uri}\nCtrl+clique para abrir`),
-    leave: () => (termEl.title = ""),
-  },
-});
-const fit = new FitAddon();
-term.loadAddon(fit);
-term.loadAddon(new Unicode11Addon());
-term.unicode.activeVersion = "11";
-term.loadAddon(new WebLinksAddon((e, uri) => openLink(e, uri)));
+// ------------------------------------------------------------------ abas
+// Cada aba é um projeto com o seu estúdio (docs/ABAS.md). Continua rodando quando não está à vista;
+// parada por 10 min, ou além da única aba de fundo ociosa permitida, é solta (como o OhMyGame) e
+// volta à mesma conversa (--session <id>) quando o usuário a abre.
 
+/** Aba de fundo parada há tanto tempo é solta (OhMyGame, native-session.js IDLE_PROCESS_MS). */
+let IDLE_MS = 10 * 60_000;
+/** Abas de fundo ociosas que continuam vivas (OhMyGame, preview.js MAX_UNUSED_PREVIEWS). */
+const MAX_UNUSED = 1;
+/** Varredura (OhMyGame: preview.js a cada 10 s). */
+const SWEEP_MS = 10_000;
+/** Limite de quedas (OhMyGame, extension-hosts.js): 3 em 5 min, e a aba não reabre sozinha. */
+const CRASH_LIMIT = 3;
+const CRASH_WINDOW_MS = 5 * 60_000;
+
+const tabs = [];
+let active = null;
+let nextTabId = 1;
+const titles = new Map(); // pasta → título da última conversa (lista de recentes)
+const metrics = []; // tempos de reabertura (lidos nos testes)
+
+function baseName(p) {
+  return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+}
+function sameFolder(a, b) {
+  const n = (s) => s.replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
+  return n(a) === n(b);
+}
+
+function newPanelState() {
+  return {
+    selected: null,
+    pinned: false, // o usuário escolheu uma tela: o painel não troca sozinho
+    autoBlocked: false, // o usuário fechou o painel nesta sessão
+    seen: new Set(),
+    helpSeen: new Map(),
+    prevState: new Map(),
+    // Número fixo de cada tela na sessão ("Navegador 2" não vira "Navegador 1" quando a outra some).
+    numbers: new Map(),
+    counters: { browser: 0, desktop: 0 },
+    // Tela que apareceu com a aba de fundo: o painel abre quando a aba vier para a frente.
+    pendingShow: null,
+  };
+}
+function emptySnap(tab) {
+  return { tab: tab?.id ?? "", generation: tab?.gen ?? 0, session: false, sources: [], bgdesk: "off", control: null, problem: null, extra: [] };
+}
+
+function makeTab(folder, sessionId = null) {
+  const el = document.createElement("div");
+  el.className = "term-pane";
+  el.hidden = true;
+  termHost.appendChild(el);
+  const tab = {
+    id: `t${nextTabId++}`,
+    folder,
+    sessionId,
+    el,
+    term: null,
+    fit: null,
+    webgl: null,
+    gen: 0,
+    running: false, // o estúdio desta aba está vivo
+    starting: false, // abrindo, antes do primeiro relatório do pi
+    ready: false,
+    exited: false,
+    released: false, // solta: sem estúdio, volta à conversa ao ser aberta
+    releasedAt: 0,
+    closing: false,
+    missing: false,
+    error: null,
+    crashes: [],
+    crashed: false,
+    piState: null, // working | blocked | done | error | idle (OSC 7501)
+    draft: false, // texto digitado e não enviado
+    unseen: false, // terminou enquanto estava de fundo
+    idleSince: null,
+    resumeAt: 0,
+    pending: "",
+    sending: false,
+    snap: null,
+    panel: newPanelState(),
+  };
+  tab.snap = emptySnap(tab);
+  return tab;
+}
+
+// ---- terminal de cada aba
 function openLink(e, uri) {
   // Como no Windows Terminal: Ctrl+clique abre no navegador padrão.
   if (e.ctrlKey && /^https?:\/\//i.test(uri)) invoke("open_url", { url: uri }).catch(() => {});
 }
 
-let gen = 0;
-let running = false;
-let exited = false;
-let folder = null;
+function ensureTerm(tab) {
+  if (tab.term) return;
+  const el = tab.el;
+  const term = new Terminal({
+    fontFamily: FONT,
+    fontSize: 16,
+    cursorStyle: "bar",
+    cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    scrollback: 9001,
+    allowProposedApi: true,
+    theme,
+    windowsPty: { backend: "conpty", buildNumber: 26100 },
+    linkHandler: {
+      activate: (e, uri) => openLink(e, uri),
+      // Como o WT: mostra o destino do link antes do Ctrl+clique.
+      hover: (_e, uri) => (el.title = `${uri}\nCtrl+clique para abrir`),
+      leave: () => (el.title = ""),
+    },
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  term.loadAddon(new WebLinksAddon((e, uri) => openLink(e, uri)));
+  term.open(el);
+  tab.term = term;
+  tab.fit = fit;
 
-// Escrita em ordem: um envio por vez, juntando o que chegar enquanto isso.
-let pending = "";
-let sending = false;
-function send(data) {
-  pending += data;
-  if (!sending) flush();
-}
-async function flush() {
-  sending = true;
-  while (pending) {
-    const data = pending;
-    pending = "";
+  term.onData((data) => {
+    if (tab.exited) {
+      if (data === "\r") retrySession(tab);
+      return;
+    }
+    if (!tab.running) return;
+    trackDraft(tab, data);
+    send(tab, data);
+  });
+  // Redimensionar a PTY faz o pi redesenhar a tela inteira: só depois que o tamanho assenta.
+  let resizeTimer = 0;
+  term.onResize(({ cols, rows }) => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (tab.running) invoke("pty_resize", { tab: tab.id, generation: tab.gen, cols, rows }).catch(() => {});
+    }, 80);
+  });
+  term.attachCustomKeyEventHandler((e) => handleTermKey(tab, e));
+
+  // Área de transferência sem texto (imagem, arquivos): manda Ctrl+V cru para o pi colar a imagem.
+  el.addEventListener(
+    "paste",
+    (e) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (tab.running) send(tab, "\x16");
+      }
+    },
+    true,
+  );
+  // Botão direito, como no WT: copia a seleção ou cola. Se o pi captura o mouse, o clique é dele.
+  el.addEventListener("contextmenu", async (e) => {
+    e.preventDefault();
+    if (term.modes.mouseTrackingMode !== "none") return;
+    if (term.hasSelection()) return copySelection(tab);
     try {
-      await invoke("pty_write", { generation: gen, data });
+      const text = await navigator.clipboard.readText();
+      if (text) term.paste(text);
+    } catch {
+      /* sem permissão de leitura: Ctrl+V continua funcionando */
+    }
+  });
+}
+
+// Cada aba viva tem o seu renderizador WebGL, criado uma vez. Trocar o WebGL de aba a cada troca
+// vazava memória: o Chromium não devolve o contexto descartado (medido: GPU de 214 para 366 MB em
+// 10 trocas). Abas soltas não têm terminal, então os contextos vivos são poucos (DECISOES.md).
+function attachWebgl(tab) {
+  if (!tab.term || tab.webgl) return;
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => {
+      webgl.dispose();
+      if (tab.webgl === webgl) tab.webgl = null;
+    });
+    watchAtlas(tab.term, webgl);
+    tab.term.loadAddon(webgl);
+    tab.webgl = webgl;
+  } catch {
+    /* sem WebGL: fica o renderizador DOM */
+  }
+}
+function detachWebgl(tab) {
+  if (!tab.webgl) return;
+  // Devolve o contexto na hora, sem esperar a coleta de lixo do canvas.
+  for (const c of tab.el.querySelectorAll("canvas")) {
+    try {
+      c.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      /* canvas 2D: não tem contexto WebGL */
+    }
+  }
+  try {
+    tab.webgl.dispose();
+  } catch {
+    /* já descartado */
+  }
+  tab.webgl = null;
+}
+// Aba solta: o terminal é descartado (ao reabrir, o pi redesenha tudo na tela alternativa).
+function disposeTerm(tab) {
+  detachWebgl(tab);
+  tab.term?.dispose();
+  tab.term = null;
+  tab.fit = null;
+  tab.el.replaceChildren();
+}
+
+// Escrita em ordem, por aba: um envio por vez, juntando o que chegar enquanto isso.
+function send(tab, data) {
+  tab.pending += data;
+  if (!tab.sending) flush(tab);
+}
+async function flush(tab) {
+  tab.sending = true;
+  while (tab.pending) {
+    const data = tab.pending;
+    tab.pending = "";
+    try {
+      await invoke("pty_write", { tab: tab.id, generation: tab.gen, data });
     } catch {
       /* sessão encerrada */
     }
   }
-  sending = false;
+  tab.sending = false;
 }
 
-term.onData((data) => {
-  if (exited) {
-    if (data === "\r") startSession(folder);
+// Texto digitado e não enviado conta como "ocupada": a aba não é solta e fechar pergunta antes.
+// Regra conservadora: Enter, Ctrl+C ou o pi passar a "working" desmarcam; um engano só adia a soltura.
+// As respostas do terminal às consultas do pi (cor de fundo, atributos, foco) também passam por
+// onData, e todas começam com ESC, como as setas e o Alt+tecla: nada disso é texto digitado.
+function trackDraft(tab, data) {
+  if (data.startsWith("\x1b[200~")) {
+    tab.draft = true;
     return;
   }
-  if (running) send(data);
-});
-// Redimensionar a PTY faz o pi redesenhar a tela inteira: só depois que o tamanho assenta.
-let resizeTimer = 0;
-term.onResize(({ cols, rows }) => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    if (running) invoke("pty_resize", { generation: gen, cols, rows }).catch(() => {});
-  }, 80);
-});
-
-function copySelection() {
-  const text = term.getSelection();
-  if (text) navigator.clipboard.writeText(text).catch(() => {});
-  term.clearSelection();
+  if (data.startsWith("\x1b")) return;
+  if (/[\r\x03]/.test(data)) {
+    tab.draft = false;
+    return;
+  }
+  if (/[^\x00-\x1f\x7f]/.test(data)) tab.draft = true;
 }
 
-term.attachCustomKeyEventHandler((e) => {
-  if (e.type !== "keydown") return true;
+function copySelection(tab) {
+  const text = tab.term?.getSelection();
+  if (text) navigator.clipboard.writeText(text).catch(() => {});
+  tab.term?.clearSelection();
+}
+
+// Atalhos de aba iguais aos do Windows Terminal; Ctrl+W e Ctrl+T continuam com o pi.
+function tabShortcut(e) {
+  if (!e.ctrlKey || e.altKey) return null;
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && e.shiftKey && !e.altKey && k === "b") {
+  if (k === "tab") return e.shiftKey ? "prev" : "next";
+  if (e.shiftKey && k === "t") return "menu";
+  if (e.shiftKey && k === "w") return "close";
+  if (e.shiftKey && k === "b") return "panel";
+  return null;
+}
+function runShortcut(action) {
+  if (action === "next" || action === "prev") cycleTab(action === "next" ? 1 : -1);
+  else if (action === "menu") openMenu();
+  else if (action === "close" && active) closeTab(active);
+  else if (action === "panel") togglePanel();
+}
+
+function handleTermKey(tab, e) {
+  if (e.type !== "keydown") {
+    // O keyup/keypress de um atalho do app não vai para o pi.
+    return !tabShortcut(e);
+  }
+  const action = tabShortcut(e);
+  if (action) {
     e.preventDefault();
-    togglePanel();
+    e.stopPropagation();
+    runShortcut(action);
     return false;
   }
+  const k = e.key.toLowerCase();
   // Ctrl+C copia se houver seleção; senão segue para o estúdio (como no WT do usuário).
-  if (e.ctrlKey && !e.altKey && k === "c" && (e.shiftKey || term.hasSelection())) {
+  if (e.ctrlKey && !e.altKey && k === "c" && (e.shiftKey || tab.term.hasSelection())) {
     e.preventDefault();
-    copySelection();
+    copySelection(tab);
     return false;
   }
   // Ctrl+V / Ctrl+Shift+V: deixa o navegador disparar o "paste" nativo (colar com bracketed paste).
   if (e.ctrlKey && !e.altKey && k === "v") return false;
   return true;
-});
-
-// Área de transferência sem texto (imagem, arquivos): manda Ctrl+V cru para o pi colar a imagem.
-termEl.addEventListener(
-  "paste",
-  (e) => {
-    const text = e.clipboardData?.getData("text/plain");
-    if (!text) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (running) send("\x16");
-    }
-  },
-  true,
-);
-
-// Botão direito, como no WT: copia a seleção ou cola. Se o pi captura o mouse, o clique é dele.
-termEl.addEventListener("contextmenu", async (e) => {
-  e.preventDefault();
-  if (term.modes.mouseTrackingMode !== "none") return;
-  if (term.hasSelection()) return copySelection();
-  try {
-    const text = await navigator.clipboard.readText();
-    if (text) term.paste(text);
-  } catch {
-    /* sem permissão de leitura: Ctrl+V continua funcionando */
-  }
-});
+}
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-async function startSession(f) {
-  folder = f;
-  setFolderLabel(f);
-  $("welcome").hidden = true;
-  // A geração nasce aqui: saída e aviso de fim de sessões antigas são descartados sem corrida.
-  const my = ++gen;
-  running = false;
-  exited = false;
-  pending = "";
-  resetPanelSession();
-  term.reset();
-  fit.fit();
+// ---- sessão do estúdio de uma aba
+// Abre o estúdio: com o id da conversa (aba solta, restaurada ou reiniciada) volta exatamente a
+// ela (--session <id>); sem id (projeto aberto pelo seletor ou pelos recentes), -c.
+async function startSession(tab, { resume = false } = {}) {
+  ensureTerm(tab);
+  if (tab === active) attachWebgl(tab);
+  const my = ++tab.gen;
+  Object.assign(tab, {
+    running: false,
+    starting: true,
+    ready: false,
+    exited: false,
+    released: false,
+    closing: false,
+    missing: false,
+    error: null,
+    piState: null,
+    draft: false,
+    pending: "",
+    idleSince: null,
+    resumeAt: resume ? performance.now() : 0,
+  });
+  tab.snap = emptySnap(tab);
+  tab.panel = newPanelState();
+  if (tab === active) ps = tab.panel;
+  tab.term.reset();
+  if (tab === active) tab.fit.fit();
   const channel = new Channel();
+  let firstOutput = 0;
   channel.onmessage = (buf) => {
-    if (my === gen) term.write(new Uint8Array(buf));
+    if (my !== tab.gen || !tab.term) return;
+    tab.term.write(new Uint8Array(buf));
+    if (tab.resumeAt) {
+      firstOutput ||= performance.now();
+      tab.lastOutputAt = performance.now();
+    }
   };
+  // Se o pi nunca mandar relatório (versão antiga?), "abrindo" não fica para sempre.
+  setTimeout(() => {
+    if (my === tab.gen && tab.starting) {
+      tab.starting = false;
+      renderAll();
+    }
+  }, 60_000);
+  renderAll();
   try {
     await invoke("pty_start", {
-      folder: f,
+      tab: tab.id,
+      folder: tab.folder,
       generation: my,
-      cols: term.cols,
-      rows: term.rows,
+      session: tab.sessionId ?? null,
+      cols: tab.term.cols,
+      rows: tab.term.rows,
       onData: channel,
     });
-    if (my !== gen) return;
-    running = true;
-    term.focus();
+    if (my !== tab.gen) return;
+    tab.running = true;
+    if (tab === active) tab.term.focus();
   } catch (err) {
-    if (my === gen) showWelcome(String(err), f);
+    if (my !== tab.gen) return;
+    tab.starting = false;
+    const msg = String(err);
+    tab.missing = /não existe mais/.test(msg);
+    tab.error = msg;
   }
+  renderAll();
+}
+
+// Enter depois do fim, ou "Tentar de novo": ação do usuário, então a contagem de quedas recomeça.
+function retrySession(tab) {
+  tab.crashes = [];
+  tab.crashed = false;
+  startSession(tab, { resume: !!tab.sessionId });
 }
 
 function exitLabel(code) {
@@ -197,68 +413,464 @@ function exitLabel(code) {
   return code > 0xffff ? ` (código 0x${code.toString(16).toUpperCase()})` : ` (código ${code})`;
 }
 
+function tabOf(payload) {
+  const tab = tabs.find((t) => t.id === payload.tab);
+  return tab && payload.generation === tab.gen ? tab : null;
+}
+
 listen("pty-exit", ({ payload }) => {
-  if (payload.generation !== gen) return;
-  running = false;
-  exited = true;
-  term.write(`\r\n\x1b[0m\x1b[2m[O estúdio terminou${exitLabel(payload.code)}. Enter reinicia nesta pasta.]\x1b[0m\r\n`);
+  const tab = tabOf(payload);
+  if (!tab || tab.closing) return;
+  const wasStarting = !tab.ready;
+  tab.running = false;
+  tab.starting = false;
+  tab.exited = true;
+  tab.piState = null;
+  // Queda: terminou sozinho com erro, ou antes de o pi ficar pronto. /quit e Ctrl+D saem com 0 e
+  // não contam. Uma queda reabre sozinha a mesma conversa, como o OhMyGame relança o host de
+  // extensões, até 3 quedas em 5 min; aí a aba para e mostra o erro (extension-hosts.js).
+  const crash = payload.code !== 0 || wasStarting;
+  tab.snap = emptySnap(tab);
+  if (crash) {
+    const now = Date.now();
+    tab.crashes = [...tab.crashes.filter((t) => now - t < CRASH_WINDOW_MS), now];
+    tab.crashed = tab.crashes.length >= CRASH_LIMIT;
+    if (!tab.crashed) {
+      tab.term?.write("\x1b[?1049l\x1b[?25h");
+      tab.term?.write(`\r\n\x1b[0m\x1b[33m[O estúdio caiu${exitLabel(payload.code)}. Reabrindo a conversa…]\x1b[0m\r\n`);
+      const my = tab.gen;
+      setTimeout(() => {
+        if (my === tab.gen && tab.exited && tabs.includes(tab)) startSession(tab, { resume: !!tab.sessionId });
+      }, 1000);
+      renderAll();
+      return;
+    }
+  }
+  // O pi pode ter morrido dentro da tela alternativa: a mensagem vai para a tela normal.
+  if (crash) tab.term?.write("\x1b[?1049l\x1b[?25h");
+  tab.term?.write(
+    tab.crashed
+      ? `\r\n\x1b[0m\x1b[31m[O estúdio caiu ${tab.crashes.length} vezes em 5 minutos${exitLabel(payload.code)}. Ele não reabre sozinho. Enter tenta de novo.]\x1b[0m\r\n`
+      : `\r\n\x1b[0m\x1b[2m[O estúdio terminou${exitLabel(payload.code)}. Enter continua a conversa.]\x1b[0m\r\n`,
+  );
+  renderAll();
 });
 
-function baseName(p) {
-  return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+listen("pty-status", ({ payload }) => {
+  const tab = tabOf(payload);
+  if (!tab) return;
+  const state = payload.state;
+  if (!tab.ready) {
+    tab.ready = true;
+    tab.starting = false;
+    if (tab.resumeAt) {
+      // Tempo de reabertura: até o pi ficar pronto (e, logo depois, até a tela parar de mudar).
+      const m = { folder: baseName(tab.folder), readyMs: Math.round(performance.now() - tab.resumeAt) };
+      metrics.push(m);
+      const started = tab.resumeAt;
+      const settle = () => {
+        if (performance.now() - (tab.lastOutputAt || 0) > 500) m.drawnMs = Math.round((tab.lastOutputAt || performance.now()) - started);
+        else setTimeout(settle, 100);
+      };
+      setTimeout(settle, 100);
+      tab.resumeAt = 0;
+    }
+  }
+  if (state === "working") tab.draft = false;
+  if ((state === "done" || state === "error") && (tab !== active || document.hidden)) tab.unseen = true;
+  tab.piState = state;
+  renderAll();
+});
+
+listen("pty-session", ({ payload }) => {
+  const tab = tabOf(payload);
+  if (!tab || !payload.sessionId || tab.sessionId === payload.sessionId) return;
+  tab.sessionId = payload.sessionId;
+  saveTabs();
+});
+
+// ---- ocupada e soltura
+// "Ocupada" (docs/ABAS.md, seção 4): a aba nunca é solta e fechar pergunta antes, dizendo o motivo.
+function busyReasons(tab) {
+  if (!tab.running) return [];
+  const r = [];
+  if (tab.starting) r.push("o estúdio está abrindo");
+  if (tab.piState === "working") r.push("o agente está trabalhando");
+  if (tab.piState === "blocked") r.push("o agente está esperando uma resposta sua");
+  if (tab.snap.sources.length || tab.snap.control) r.push("há um teste visual aberto");
+  if (tab.draft) r.push("há texto digitado e não enviado");
+  if (tab.snap.extra?.length) r.push(`um processo do projeto está rodando (${tab.snap.extra.join(", ")})`);
+  return r;
 }
 
-function setFolderLabel(f) {
-  // O nome do projeto primeiro (é o que some quando o caminho é cortado); o caminho completo na dica.
-  $("folder-name").textContent = f ? baseName(f) : "Escolher pasta…";
-  $("folder-btn").title = f ? `${f}\nClique para trocar a pasta do projeto` : "Escolher a pasta do projeto";
+function release(tab) {
+  if (!tab.running) return;
+  tab.closing = true;
+  tab.gen++; // saída e avisos atrasados desta sessão são descartados
+  tab.running = false;
+  tab.starting = false;
+  tab.released = true;
+  tab.releasedAt = Date.now();
+  tab.piState = null;
+  tab.draft = false;
+  tab.idleSince = null;
+  invoke("pty_close", { tab: tab.id }).catch(() => {});
+  disposeTerm(tab);
+  tab.snap = emptySnap(tab);
+  tab.panel = newPanelState();
+  renderTabs();
 }
 
-let retryFolder = null;
-function showWelcome(error, retry = null) {
-  retryFolder = retry;
+// Como o OhMyGame: a cada varredura e ao sair de uma aba. Aba ativa e aba ocupada nunca contam.
+function sweep() {
+  const now = Date.now();
+  const idle = [];
+  for (const t of tabs) {
+    if (!t.running) continue;
+    if (t === active || busyReasons(t).length) {
+      t.idleSince = null;
+      continue;
+    }
+    t.idleSince ??= now;
+    if (now - t.idleSince >= IDLE_MS) release(t);
+    else idle.push(t);
+  }
+  // Além do limite, a ociosa há mais tempo é solta na hora.
+  idle.sort((a, b) => b.idleSince - a.idleSince);
+  while (idle.length > MAX_UNUSED) release(idle.pop());
+}
+setInterval(sweep, SWEEP_MS);
+
+// ---- barra de abas
+function tabSignal(t) {
+  if (t.missing) return ["missing", "A pasta não existe mais"];
+  if (t.error && !t.running) return ["crashed", t.error];
+  if (t.crashed && !t.running) return ["crashed", `O estúdio caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho`];
+  if (t.running) {
+    if (t.piState === "blocked" || t.snap.sources.some((s) => s.state === "needs" || s.help)) return ["needs", "Precisa de você"];
+    if (t.snap.sources.length) return ["visual", "Teste visual aberto"];
+    if (t.starting) return ["working", "Abrindo o estúdio…"];
+    if (t.piState === "working") return ["working", "O agente está trabalhando"];
+  }
+  if (t.unseen) return ["done", "Terminou enquanto você estava em outra aba"];
+  if (t.released) {
+    const at = new Date(t.releasedAt || Date.now()).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    return ["released", t.releasedAt ? `Solta às ${at} para liberar memória. Clique para continuar a conversa.` : "Clique para continuar a conversa."];
+  }
+  if (t.exited) return ["exited", "O estúdio terminou. Enter, no terminal, continua a conversa."];
+  return ["idle", "Parada"];
+}
+
+const SIG_HTML = {
+  visual: '<svg aria-hidden="true"><use href="#i-screen"/></svg>',
+  released: '<svg aria-hidden="true"><use href="#i-moon"/></svg>',
+  needs: "<b>!</b>",
+  crashed: "<b>×</b>",
+  missing: "<b>×</b>",
+};
+
+function renderTabs() {
+  const bar = $("tabbar");
+  const keep = new Map([...bar.children].map((el) => [el.dataset.tab, el]));
+  const els = tabs.map((t) => {
+    let el = keep.get(t.id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "ptab";
+      el.dataset.tab = t.id;
+      el.innerHTML =
+        '<button class="ptab-main" role="tab"><span class="sig"></span><span class="ptab-name"></span></button>' +
+        '<button class="ptab-x"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg></button>';
+      const main = el.querySelector(".ptab-main");
+      const x = el.querySelector(".ptab-x");
+      for (const b of [main, x]) b.addEventListener("mousedown", (e) => e.button === 0 && e.preventDefault());
+      main.addEventListener("click", () => activate(tabs.find((v) => v.id === t.id)));
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeTab(tabs.find((v) => v.id === t.id));
+      });
+      // Clique do meio fecha, como nos navegadores e no Windows Terminal.
+      el.addEventListener("auxclick", (e) => {
+        if (e.button === 1) closeTab(tabs.find((v) => v.id === t.id));
+      });
+      el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
+    }
+    const [signal, text] = tabSignal(t);
+    const name = baseName(t.folder);
+    el.dataset.signal = signal;
+    el.setAttribute("aria-selected", String(t === active));
+    el.querySelector(".ptab-main").setAttribute("aria-selected", String(t === active));
+    el.querySelector(".ptab-name").textContent = name;
+    const sig = el.querySelector(".sig");
+    const html = SIG_HTML[signal] || "<i></i>";
+    if (sig.dataset.kind !== signal) {
+      sig.innerHTML = html;
+      sig.dataset.kind = signal;
+    }
+    const title = titles.get(t.folder.toLowerCase());
+    el.querySelector(".ptab-main").title = [t.folder, title ? `Conversa: ${title}` : "", text].filter(Boolean).join("\n");
+    el.querySelector(".ptab-main").setAttribute("aria-label", `${name}: ${text}`);
+    el.querySelector(".ptab-x").title = `Fechar a aba ${name} (Ctrl+Shift+W)`;
+    el.querySelector(".ptab-x").setAttribute("aria-label", `Fechar a aba ${name}`);
+    return el;
+  });
+  bar.replaceChildren(...els);
+  bar.querySelector('.ptab[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Só "precisa de você" é anunciado ao leitor de tela.
+  const needs = tabs.filter((t) => t !== active && tabSignal(t)[0] === "needs").map((t) => baseName(t.folder));
+  $("tabbar").setAttribute("aria-description", needs.length ? `Precisa de você: ${needs.join(", ")}` : "");
+}
+
+function renderOverlay() {
+  const ov = $("tab-overlay");
+  const t = active;
+  let state = null;
+  if (t?.missing) state = ["A pasta não existe mais", t.folder, false, false, true];
+  else if (t?.error && !t.running) state = ["Não consegui abrir o estúdio", t.error, false, true, true];
+  else if (t?.crashed && !t.running) state = ["O estúdio desta aba caiu", `Ele caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho para não repetir o erro sem fim.`, false, true, true];
+  else if (t?.starting && t.resumeAt) state = ["Continuando a conversa…", baseName(t.folder), true, false, false];
+  ov.hidden = !state;
+  if (!state) return;
+  const [title, text, spin, retry, close] = state;
+  ov.classList.toggle("light", spin);
+  $("overlay-title").textContent = title;
+  $("overlay-text").textContent = text;
+  $("overlay-spin").hidden = !spin;
+  $("overlay-retry").hidden = !retry;
+  $("overlay-close").hidden = !close;
+}
+
+function renderAll() {
+  renderTabs();
+  renderOverlay();
+  renderPanel();
+}
+
+function saveTabs() {
+  invoke("tabs_save", {
+    tabs: tabs.map((t) => ({ folder: t.folder, sessionId: t.sessionId ?? null })),
+    active: Math.max(0, tabs.indexOf(active)),
+  }).catch(() => {});
+}
+
+// ---- trocar, abrir e fechar abas
+function activate(tab) {
+  if (!tab) return;
+  closeMenu();
+  const prev = active;
+  if (prev && prev !== tab) prev.el.hidden = true;
+  active = tab;
+  tab.unseen = false;
+  tab.el.hidden = false;
+  $("welcome").hidden = true;
+  ps = tab.panel;
+  snap = tab.snap;
+  invoke("panel_set_active", { tab: tab.id }).catch(() => {});
+  invoke("set_title", { title: `${baseName(tab.folder)} — Estúdio` }).catch(() => {});
+  if (tab.term) {
+    attachWebgl(tab);
+    tab.fit.fit();
+    tab.term.focus();
+  }
+  // Uma tela que apareceu com a aba de fundo: o painel abre agora, como se ela começasse agora.
+  const show = ps.pendingShow;
+  ps.pendingShow = null;
+  if (show && snap.sources.some((s) => s.id === show)) {
+    if (!ps.pinned) ps.selected = show;
+    autoShow(false);
+  }
+  if (tab.released && !tab.crashed && !tab.missing) startSession(tab, { resume: true });
+  else if (prev !== tab) onSnapshot(tab.snap, true);
+  if (prev && prev !== tab) sweep(); // sair de uma aba solta a ociosa mais antiga na hora (OhMyGame)
+  saveTabs();
+  renderAll();
+  updateWatch();
+}
+
+function cycleTab(dir) {
+  if (tabs.length < 2 || !active) return;
+  const i = tabs.indexOf(active);
+  activate(tabs[(i + dir + tabs.length) % tabs.length]);
+}
+
+function openProject(folder) {
+  const open = tabs.find((t) => sameFolder(t.folder, folder));
+  // Uma aba por pasta: duas abas no mesmo projeto gravariam na mesma conversa.
+  if (open) return activate(open);
+  const tab = makeTab(folder, null);
+  tabs.push(tab);
+  activate(tab);
+  if (!tab.term && !tab.running) startSession(tab);
+}
+
+async function closeTab(tab) {
+  if (!tab || !tabs.includes(tab)) return;
+  const reasons = busyReasons(tab);
+  if (reasons.length) {
+    const name = baseName(tab.folder);
+    const ok = await invoke("confirm", {
+      title: "Fechar a aba",
+      message: `Em “${name}”, ${reasons.join(", ")}.\n\nFechar a aba encerra o estúdio dela. A conversa fica salva.`,
+      ok: "Fechar a aba",
+      cancel: "Cancelar",
+    }).catch(() => false);
+    if (!ok) return active?.term?.focus();
+    if (!tabs.includes(tab)) return;
+  }
+  tab.closing = true;
+  tab.gen++;
+  invoke("pty_close", { tab: tab.id }).catch(() => {});
+  disposeTerm(tab);
+  tab.el.remove();
+  const i = tabs.indexOf(tab);
+  tabs.splice(i, 1);
+  if (active === tab) {
+    active = null;
+    const next = tabs[i] || tabs[i - 1];
+    if (next) activate(next);
+    else showWelcome();
+  }
+  saveTabs();
+  renderAll();
+}
+
+// ---- fechar a janela: só pergunta se alguma aba estiver ocupada (decisão de produto 1)
+listen("close-requested", async () => {
+  invoke("close_ack").catch(() => {});
+  const busy = tabs.map((t) => [t, busyReasons(t)]).filter(([, r]) => r.length);
+  if (!busy.length) return invoke("app_exit").catch(() => {});
+  const lines = busy.map(([t, r]) => `• ${baseName(t.folder)}: ${r.join(", ")}`).join("\n");
+  const ok = await invoke("confirm", {
+    title: "Fechar o Estúdio",
+    message: `Há trabalho em andamento:\n\n${lines}\n\nFechar a janela encerra os estúdios. As conversas ficam salvas e as abas voltam ao reabrir.`,
+    ok: "Fechar o Estúdio",
+    cancel: "Cancelar",
+  }).catch(() => false);
+  if (ok) invoke("app_exit").catch(() => {});
+  else {
+    invoke("close_cancel").catch(() => {});
+    active?.term?.focus();
+  }
+});
+
+// ---- tela inicial e menu "+" (abrir pasta e recentes)
+function showWelcome(error = "") {
   $("welcome").hidden = false;
   $("welcome-error").hidden = !error;
-  $("welcome-error").textContent = error || "";
-  // Se a pasta não é o problema (ex.: estúdio não encontrado), a ação principal é tentar de novo.
-  $("welcome-retry").hidden = !retry;
-  $("welcome-btn").className = retry ? "secondary" : "primary";
-  $("welcome-btn").textContent = retry ? "Escolher outra pasta" : "Escolher pasta do projeto";
-  (retry ? $("welcome-retry") : $("welcome-btn")).focus();
+  $("welcome-error").textContent = error;
+  invoke("set_title", { title: "Estúdio" }).catch(() => {});
+  ps = newPanelState();
+  snap = emptySnap(null);
+  invoke("panel_set_active", { tab: null }).catch(() => {});
+  fillRecents($("welcome-recent"));
+  $("welcome-btn").focus();
+  renderAll();
+  updateWatch();
 }
+
+function agoText(seconds) {
+  if (seconds < 5) return "agora";
+  if (seconds < 60) return `há ${Math.floor(seconds / 5) * 5} s`;
+  if (seconds < 3600) return `há ${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `há ${Math.floor(seconds / 3600)} h`;
+  return `há ${Math.floor(seconds / 86400)} d`;
+}
+
+async function fillRecents(box) {
+  const items = box.querySelector(".recent-items");
+  const list = await invoke("recent_list").catch(() => []);
+  for (const r of list) if (r.title) titles.set(r.folder.toLowerCase(), r.title);
+  renderTabs();
+  box.hidden = !list.length && box.id === "welcome-recent";
+  if (!list.length) {
+    items.innerHTML = '<p class="recent-empty">Nenhum projeto aberto ainda.</p>';
+    return;
+  }
+  items.replaceChildren(
+    ...list.map((r) => {
+      const b = document.createElement("button");
+      b.className = "menu-item recent";
+      b.setAttribute("role", "menuitem");
+      const open = tabs.some((t) => sameFolder(t.folder, r.folder));
+      const when = open ? "aberta" : r.lastMs ? agoText((Date.now() - r.lastMs) / 1000) : "";
+      b.innerHTML = '<span class="mi-top"><span class="mi-name"></span><span class="mi-when"></span></span><span class="mi-sub"></span><span class="mi-path"></span>';
+      b.querySelector(".mi-name").textContent = r.name;
+      b.querySelector(".mi-when").textContent = r.exists ? when : "a pasta não existe mais";
+      b.querySelector(".mi-when").classList.toggle("open", open);
+      b.querySelector(".mi-sub").textContent = r.title ? `“${r.title}”` : "Sem conversa ainda";
+      b.querySelector(".mi-path").textContent = r.folder;
+      b.title = r.folder;
+      b.disabled = !r.exists;
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => {
+        closeMenu();
+        openProject(r.folder);
+      });
+      return b;
+    }),
+  );
+}
+
+function openMenu() {
+  const menu = $("menu");
+  if (!menu.hidden) return closeMenu();
+  const r = $("new-tab").getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 448))}px`;
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.hidden = false;
+  $("new-tab").setAttribute("aria-expanded", "true");
+  menu.querySelector(".open-folder").focus();
+  fillRecents(menu.querySelector(".recent-list"));
+}
+function closeMenu(refocus = false) {
+  if ($("menu").hidden) return;
+  $("menu").hidden = true;
+  $("new-tab").setAttribute("aria-expanded", "false");
+  if (refocus) active?.term?.focus();
+}
+$("menu").addEventListener("keydown", (e) => {
+  const items = [...$("menu").querySelectorAll(".menu-item:not(:disabled)")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeMenu(true);
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = items.length;
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + n) % n]?.focus();
+  }
+});
+document.addEventListener("mousedown", (e) => {
+  if (!$("menu").hidden && !$("menu").contains(e.target) && !$("new-tab").contains(e.target)) closeMenu();
+});
+$("menu").querySelector(".open-folder").addEventListener("click", () => {
+  closeMenu();
+  chooseFolder();
+});
 
 let picking = false;
-function setPicking(on) {
-  picking = on;
-  $("welcome-btn").disabled = on;
-  $("welcome-btn").textContent = on
-    ? "Abrindo o seletor de pasta…"
-    : retryFolder
-      ? "Escolher outra pasta"
-      : "Escolher pasta do projeto";
-  $("folder-btn").disabled = on;
-  if (!folder) $("folder-name").textContent = on ? "Abrindo o seletor…" : "Escolher pasta…";
-}
-
 async function chooseFolder() {
   if (picking) return;
-  setPicking(true);
+  picking = true;
+  $("welcome-btn").disabled = true;
+  $("welcome-btn").textContent = "Abrindo o seletor de pasta…";
+  $("new-tab").disabled = true;
   const picked = await invoke("pick_folder").catch(() => null);
-  setPicking(false);
-  if (!picked) return folder ? term.focus() : $("welcome-btn").focus();
-  if (running && picked !== folder) {
-    const ok = await invoke("confirm_restart", { folder: picked }).catch(() => false);
-    if (!ok) return term.focus();
-  } else if (running) {
-    return term.focus();
-  }
-  startSession(picked);
+  picking = false;
+  $("welcome-btn").disabled = false;
+  $("welcome-btn").textContent = "Abrir pasta do projeto";
+  $("new-tab").disabled = false;
+  if (!picked) return active ? active.term?.focus() : $("welcome-btn").focus();
+  openProject(picked);
 }
 
-// ------------------------------------------------------------------ painel: a tela que o agente desta sessão testa
+$("overlay-retry").addEventListener("click", () => active && retrySession(active));
+$("overlay-close").addEventListener("click", () => active && closeTab(active));
+
+// ------------------------------------------------------------------ painel: a tela que o agente da aba ativa testa
 // O painel mostra uma fonte por vez: o navegador do Playwright ou a área de trabalho (camada do
-// BgDesk) desta sessão. Abre sozinho quando um teste visual começa; nunca fecha sozinho. Se o
-// usuário o fecha, só um pedido de ajuda o reabre, até a próxima sessão.
+// BgDesk) da aba ativa. Abre sozinho quando um teste visual começa; nunca fecha sozinho. Se o
+// usuário o fecha, só um pedido de ajuda o reabre, até a próxima sessão da aba.
 const panelEl = $("panel");
 const splitter = $("splitter");
 const MIN_PANEL = 320;
@@ -266,30 +878,10 @@ const MIN_TERM = 420;
 let panelVisible = true;
 let panelWidth = 560;
 
-let snap = { session: false, sources: [], bgdesk: "off", control: null, problem: null };
+let snap = emptySnap(null);
 let snapAt = Date.now();
-let selected = null;
-let pinned = false; // o usuário escolheu uma aba: o painel não troca sozinho
-let autoBlocked = false; // o usuário fechou o painel nesta sessão
-const seen = new Set();
-const helpSeen = new Map();
-const prevState = new Map();
+let ps = newPanelState(); // estado do painel da aba ativa (o objeto é da aba)
 const lastFrame = new Map();
-// Número fixo de cada tela na sessão ("Navegador 2" não vira "Navegador 1" quando a outra some).
-const numbers = new Map();
-const counters = { browser: 0, desktop: 0 };
-
-function resetPanelSession() {
-  selected = null;
-  pinned = false;
-  autoBlocked = false;
-  seen.clear();
-  helpSeen.clear();
-  prevState.clear();
-  lastFrame.clear();
-  numbers.clear();
-  counters.browser = counters.desktop = 0;
-}
 
 function clampWidth(w) {
   const max = Math.max(MIN_PANEL, document.body.clientWidth - MIN_TERM);
@@ -297,6 +889,10 @@ function clampWidth(w) {
 }
 function applyPanelWidth(w) {
   document.documentElement.style.setProperty("--panel-w", `${clampWidth(w)}px`);
+}
+
+function fitActive() {
+  if (active?.term && !active.el.hidden) active.fit.fit();
 }
 
 let layoutQueued = false;
@@ -326,15 +922,15 @@ function queueLayout() {
     updateWatch();
     // Durante o arrasto o terminal acompanha a cada 100 ms: cada ajuste faz o pi redesenhar a conversa.
     if (dragging) fitDuringDrag();
-    else fit.fit();
+    else fitActive();
   });
 }
 let dragFitTimer = 0;
 function fitDuringDrag() {
-  if (!dragFitTimer) dragFitTimer = setTimeout(() => { dragFitTimer = 0; fit.fit(); }, 100);
+  if (!dragFitTimer) dragFitTimer = setTimeout(() => { dragFitTimer = 0; fitActive(); }, 100);
 }
 new ResizeObserver(queueLayout).observe($("body"));
-new ResizeObserver(queueLayout).observe(termEl);
+new ResizeObserver(queueLayout).observe(termHost);
 new ResizeObserver(queueLayout).observe($("viewer-slot"));
 new ResizeObserver(queueLayout).observe($("stage"));
 // Mudança de escala (monitor com outro DPI): reposiciona o visualizador nativo.
@@ -354,12 +950,12 @@ function setPanel(show, { user = false } = {}) {
   panelVisible = show;
   document.body.classList.toggle("panel-hidden", !show);
   $("panel-btn").setAttribute("aria-pressed", String(show));
-  if (user && !show) autoBlocked = true;
+  if (user && !show) ps.autoBlocked = true;
   if (booted) {
     reportPanel({ persistVisible: user });
     queueLayout();
   }
-  term.focus();
+  active?.term?.focus();
 }
 function togglePanel() {
   setPanel(!panelVisible, { user: true });
@@ -368,7 +964,7 @@ function togglePanel() {
 listen("toggle-panel", () => togglePanel());
 
 function autoShow(help) {
-  if (panelVisible || (!help && autoBlocked)) return;
+  if (panelVisible || (!help && ps.autoBlocked)) return;
   setPanel(true);
 }
 
@@ -394,8 +990,8 @@ splitter.addEventListener("pointerdown", (e) => {
     splitter.classList.remove("dragging");
     document.body.classList.remove("dragging");
     reportPanel({ persistWidth: panelWidth });
-    fit.fit();
-    term.focus();
+    fitActive();
+    active?.term?.focus();
   };
   splitter.addEventListener("pointermove", move);
   splitter.addEventListener("pointerup", up);
@@ -406,15 +1002,15 @@ splitter.addEventListener("dblclick", () => {
   panelWidth = clampWidth(560);
   applyPanelWidth(panelWidth);
   reportPanel({ persistWidth: panelWidth });
-  term.focus();
+  active?.term?.focus();
 });
 
 // ---- textos
 const KIND = { browser: "Navegador", desktop: "Área de trabalho" };
 function nameOf(src) {
-  if (!numbers.has(src.id)) numbers.set(src.id, ++counters[src.kind]);
-  const n = numbers.get(src.id);
-  const many = counters[src.kind] > 1;
+  if (!ps.numbers.has(src.id)) ps.numbers.set(src.id, ++ps.counters[src.kind]);
+  const n = ps.numbers.get(src.id);
+  const many = ps.counters[src.kind] > 1;
   return many ? `${KIND[src.kind]} ${n}` : KIND[src.kind];
 }
 
@@ -443,12 +1039,6 @@ function opText(s) {
   }
   return s;
 }
-function agoText(seconds) {
-  if (seconds < 5) return "agora";
-  if (seconds < 60) return `há ${Math.floor(seconds / 5) * 5} s`;
-  if (seconds < 3600) return `há ${Math.floor(seconds / 60)} min`;
-  return `há ${Math.floor(seconds / 3600)} h`;
-}
 function hostOf(url) {
   try {
     const u = new URL(url);
@@ -468,7 +1058,7 @@ const DESK_STATE = {
 // ---- desenho
 function renderPanel() {
   const ctl = snap.control;
-  const src = snap.sources.find((s) => s.id === selected);
+  const src = snap.sources.find((s) => s.id === ps.selected);
   $("control").hidden = !ctl;
   $("panel-live").hidden = !!ctl || !src;
   $("panel-empty").hidden = !!ctl || !!src;
@@ -492,26 +1082,26 @@ function renderPanel() {
     $("control-close").textContent = mine ? "Devolver ao agente" : "Voltar ao painel";
   }
 
-  // Abas só quando há mais de uma tela.
-  const tabs = $("tabs");
-  tabs.hidden = snap.sources.length < 2;
-  tabs.replaceChildren(
+  // Abas de telas só quando há mais de uma.
+  const stabs = $("tabs");
+  stabs.hidden = snap.sources.length < 2;
+  stabs.replaceChildren(
     ...(snap.sources.length < 2
       ? []
       : snap.sources.map((s) => {
           const b = document.createElement("button");
           b.className = "tab";
           b.setAttribute("role", "tab");
-          b.setAttribute("aria-selected", String(s.id === selected));
+          b.setAttribute("aria-selected", String(s.id === ps.selected));
           b.dataset.needs = String(s.state === "needs");
           b.textContent = nameOf(s);
           b.addEventListener("mousedown", (e) => e.preventDefault());
           b.addEventListener("click", () => {
-            selected = s.id;
-            pinned = true;
+            ps.selected = s.id;
+            ps.pinned = true;
             renderPanel();
             updateWatch();
-            term.focus();
+            active?.term?.focus();
           });
           return b;
         })),
@@ -533,7 +1123,11 @@ function renderPanel() {
         : "Só para assistir. Para usar o mouse e o teclado nesta tela, clique em Assumir o controle.";
   } else {
     const note = !snap.session
-      ? "Nenhuma sessão do estúdio aberta."
+      ? active
+        ? active.released
+          ? "O estúdio desta aba foi solto para liberar memória."
+          : "O estúdio desta aba não está rodando."
+        : "Nenhum projeto aberto."
       : [snap.problem, snap.browserNote].filter(Boolean).join(" ");
     $("empty-note").hidden = !note;
     $("empty-note").textContent = note;
@@ -567,7 +1161,7 @@ function detailOf(src) {
 }
 
 function renderBadge() {
-  const src = snap.sources.find((s) => s.id === selected);
+  const src = snap.sources.find((s) => s.id === ps.selected);
   if (!src) return;
   const at = lastFrame.get(src.id);
   const age = at ? Math.floor((Date.now() - at) / 1000) : null;
@@ -588,7 +1182,7 @@ function renderBadge() {
 function renderStatus() {
   const el = $("src-status");
   const ctl = snap.control;
-  const src = snap.sources.find((s) => s.id === selected);
+  const src = snap.sources.find((s) => s.id === ps.selected);
   const needs = snap.sources.find((s) => s.state === "needs");
   let text;
   let state;
@@ -596,8 +1190,7 @@ function renderStatus() {
     [text, state] = [ctl.reason === "help" ? "Pedido de ajuda aberto" : "Visualizador do BgDesk aberto", "control"];
     // Outra tela (um subagente) pedindo ajuda não fica escondida atrás do visualizador.
     if (needs && needs.id !== ctl.source) [text, state] = [`${text} · outra tela precisa de você`, "needs"];
-  }
-  else if (needs) [text, state] = ["Área de trabalho: precisa de você", "needs"];
+  } else if (needs) [text, state] = ["Área de trabalho: precisa de você", "needs"];
   else if (src?.kind === "browser") {
     const at = lastFrame.get(src.id);
     const live = panelVisible && at && Date.now() - at < 5000;
@@ -615,57 +1208,79 @@ setInterval(() => {
   renderStatus();
 }, 1000);
 
-function onSnapshot(s) {
-  // Retrato de uma sessão anterior (chegou durante a troca de pasta): ignorado.
-  if (s.generation !== gen) return;
-  snap = s;
-  snapAt = Date.now();
+// Aba de fundo: só guarda o retrato e anota a tela nova (o painel abre quando a aba vier para a
+// frente). Nada troca de aba sozinho (decisão do Jean).
+function trackBackground(tab, s) {
+  const p = tab.panel;
   const ids = new Set(s.sources.map((x) => x.id));
-  for (const id of [...seen]) {
+  for (const id of [...p.seen]) if (!ids.has(id)) p.seen.delete(id);
+  for (const src of s.sources) {
+    if (!p.seen.has(src.id)) {
+      p.seen.add(src.id);
+      p.pendingShow = src.id;
+    }
+  }
+  if (p.pendingShow && !ids.has(p.pendingShow)) p.pendingShow = null;
+}
+
+function onSnapshot(s, replay = false) {
+  const tab = tabs.find((t) => t.id === s.tab);
+  // Retrato de uma sessão anterior (chegou durante a troca): ignorado.
+  if (!tab || s.generation !== tab.gen) return;
+  const wasBusy = busyReasons(tab).length > 0;
+  tab.snap = s;
+  if (tab !== active) {
+    trackBackground(tab, s);
+    if (wasBusy !== busyReasons(tab).length > 0 || s.sources.length) renderTabs();
+    return;
+  }
+  snap = s;
+  if (!replay) snapAt = Date.now();
+  const ids = new Set(s.sources.map((x) => x.id));
+  for (const id of [...ps.seen]) {
     if (!ids.has(id)) {
-      seen.delete(id);
+      ps.seen.delete(id);
       lastFrame.delete(id);
-      prevState.delete(id);
+      ps.prevState.delete(id);
     }
   }
   let appeared = null;
   for (const src of s.sources) {
-    if (!seen.has(src.id)) {
-      seen.add(src.id);
+    if (!ps.seen.has(src.id)) {
+      ps.seen.add(src.id);
       appeared = src;
     }
-    // Uma área de trabalho que volta a trabalhar passa à frente, se o usuário não escolheu outra aba.
-    const was = prevState.get(src.id);
-    if (src.kind === "desktop" && src.state === "working" && was && was !== "working" && !pinned) selected = src.id;
-    prevState.set(src.id, src.state);
+    // Uma área de trabalho que volta a trabalhar passa à frente, se o usuário não escolheu outra tela.
+    const was = ps.prevState.get(src.id);
+    if (src.kind === "desktop" && src.state === "working" && was && was !== "working" && !ps.pinned) ps.selected = src.id;
+    ps.prevState.set(src.id, src.state);
   }
   // Um teste visual começou: o painel abre sozinho (se o usuário não o fechou nesta sessão).
-  // A tela nova só toma a frente se o usuário não tiver escolhido uma aba.
+  // A tela nova só toma a frente se o usuário não tiver escolhido outra.
   if (appeared) {
-    if (!pinned || !ids.has(selected)) selected = appeared.id;
+    if (!ps.pinned || !ids.has(ps.selected)) ps.selected = appeared.id;
     autoShow(false);
   }
   // Pedido de ajuda: abre o painel (mesmo se o usuário o fechou) e o visualizador já na camada.
   for (const src of s.sources) {
     if (src.kind !== "desktop") continue;
-    if (src.help && helpSeen.get(src.id) !== src.help) {
-      helpSeen.set(src.id, src.help);
-      selected = src.id;
+    if (src.help && ps.helpSeen.get(src.id) !== src.help) {
+      ps.helpSeen.set(src.id, src.help);
+      ps.selected = src.id;
       autoShow(true);
       if (!s.control) invoke("panel_control", { source: src.id, reason: "help" }).catch(showPanelError);
-    } else if (!src.help) helpSeen.delete(src.id);
+    } else if (!src.help) ps.helpSeen.delete(src.id);
   }
-  if (!selected || !ids.has(selected)) {
-    selected = s.sources[0]?.id ?? null;
-    pinned = false;
+  if (!ps.selected || !ids.has(ps.selected)) {
+    ps.selected = s.sources[0]?.id ?? null;
+    ps.pinned = false;
   }
   renderPanel();
+  renderTabs();
   updateWatch();
 }
 
-listen("panel-sources", ({ payload }) => onSnapshot(payload)).then(() =>
-  invoke("panel_state").then(onSnapshot, () => {}),
-);
+listen("panel-sources", ({ payload }) => onSnapshot(payload));
 
 // ---- quadros ao vivo
 // Só se pede imagem do que está na tela: painel visível, sem o visualizador aberto.
@@ -674,12 +1289,12 @@ let frameSource = null;
 function updateWatch() {
   if (!booted || dragging) return;
   const stage = $("stage");
-  // Janela minimizada ou escondida: nada de quadros.
-  const on = panelVisible && !document.hidden && !snap.control && !!selected && !$("panel-live").hidden;
+  // Janela minimizada ou escondida: nada de quadros (o Rust também confere a janela).
+  const on = panelVisible && !document.hidden && !snap.control && !!ps.selected && !$("panel-live").hidden;
   const dpr = devicePixelRatio || 1;
   const w = on ? Math.round(stage.clientWidth * dpr) : 0;
   const h = on ? Math.round(stage.clientHeight * dpr) : 0;
-  const source = on && w > 0 && h > 0 ? selected : null;
+  const source = on && w > 0 && h > 0 ? ps.selected : null;
   const key = source ? `${source}|${Math.round(w / 64)}|${Math.round(h / 64)}` : "";
   if (source !== frameSource) {
     frameSource = source;
@@ -690,7 +1305,15 @@ function updateWatch() {
   invoke("panel_watch", { source, width: w, height: h }).catch(() => {});
 }
 
-document.addEventListener("visibilitychange", updateWatch);
+document.addEventListener("visibilitychange", () => {
+  updateWatch();
+  // De volta à vista: o ciclo do painel roda já (com a janela oculta ele espera 60 s).
+  if (!document.hidden) {
+    invoke("panel_wake").catch(() => {});
+    if (active) active.unseen = false;
+    renderTabs();
+  }
+});
 
 // Canvas 2D na CPU (willReadFrequently): medido com quadros contínuos, o canvas acelerado, o
 // bitmaprenderer e o <img> deixavam 250–340 MB a mais no processo de GPU do WebView2 (DECISOES.md).
@@ -787,24 +1410,24 @@ function setTakeOpening(on) {
   if (on) takeTimer = setTimeout(() => setTakeOpening(false), 20000);
 }
 function openControl(reason) {
-  const src = snap.sources.find((s) => s.id === selected);
+  const src = snap.sources.find((s) => s.id === ps.selected);
   if (!src || src.kind !== "desktop" || takeOpening) return;
   setTakeOpening(true);
   invoke("panel_control", { source: src.id, reason }).catch((e) => {
     setTakeOpening(false);
     showPanelError(e);
   });
-  term.focus();
+  active?.term?.focus();
 }
 $("take-btn").addEventListener("click", () => openControl("control"));
 $("help-open").addEventListener("click", () => openControl("help"));
 $("full-btn").addEventListener("click", () => {
   invoke("panel_control", { source: null, reason: "full" }).catch(showPanelError);
-  term.focus();
+  active?.term?.focus();
 });
 $("control-close").addEventListener("click", () => {
   invoke("panel_control_close").catch(() => {});
-  term.focus();
+  active?.term?.focus();
 });
 for (const b of document.querySelectorAll("#panel button")) b.addEventListener("mousedown", (e) => e.preventDefault());
 
@@ -812,13 +1435,16 @@ for (const b of document.querySelectorAll("#panel button")) b.addEventListener("
 // Botões da barra não pegam o foco: o teclado continua no terminal.
 for (const b of document.querySelectorAll(".bar-btn")) b.addEventListener("mousedown", (e) => e.preventDefault());
 $("panel-btn").addEventListener("click", () => togglePanel());
-$("folder-btn").addEventListener("click", chooseFolder);
+$("new-tab").addEventListener("click", () => openMenu());
 $("welcome-btn").addEventListener("click", chooseFolder);
-$("welcome-retry").addEventListener("click", () => retryFolder && startSession(retryFolder));
 window.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && !termEl.contains(e.target)) {
+  // Fora do terminal (menu, tela inicial, painel): os mesmos atalhos. A tecla que veio de um
+  // terminal já foi tratada nele (e a aba ativa pode já ser outra: não trata de novo).
+  if (e.target instanceof Element && e.target.closest(".term-pane")) return;
+  const action = tabShortcut(e);
+  if (action) {
     e.preventDefault();
-    togglePanel();
+    runShortcut(action);
   }
 });
 
@@ -826,7 +1452,7 @@ window.addEventListener("keydown", (e) => {
 // memória do renderer, e só cresce (páginas de 512 px que se juntam até o limite da GPU). Passando
 // de ~32 MB, ele é limpo e refeito sob demanda com o que está na tela (DECISOES.md, RAM).
 const ATLAS_LIMIT = 2048 * 2048 * 2;
-function watchAtlas(webgl) {
+function watchAtlas(term, webgl) {
   const pages = new Set();
   let pending = 0;
   const check = () => {
@@ -846,30 +1472,62 @@ function watchAtlas(webgl) {
   webgl.onChangeTextureAtlas(later);
 }
 
+// Ponte só para os testes (estado das abas e relógio de soltura); o uso normal não depende dela.
+globalThis.__TEST_BRIDGE__ = {
+  snapshot: () => ({
+    active: active?.id ?? null,
+    tabs: tabs.map((t) => ({
+      id: t.id,
+      folder: t.folder,
+      sessionId: t.sessionId,
+      running: t.running,
+      released: t.released,
+      exited: t.exited,
+      crashed: t.crashed,
+      piState: t.piState,
+      draft: t.draft,
+      signal: tabSignal(t)[0],
+      busy: busyReasons(t),
+      sources: t.snap.sources.map((s) => s.id),
+      extra: t.snap.extra,
+      hasTerm: !!t.term,
+      webgl: !!t.webgl,
+    })),
+    metrics,
+    panelVisible,
+  }),
+  setIdleMs: (ms) => (IDLE_MS = ms),
+  sweep: () => sweep(),
+  // Texto na tela do terminal de uma aba (só leitura).
+  text: (id) => {
+    const b = tabs.find((t) => t.id === id)?.term?.buffer.active;
+    if (!b) return null;
+    const out = [];
+    for (let i = 0; i < b.length; i++) out.push(b.getLine(i)?.translateToString(true) ?? "");
+    return out.join("\n");
+  },
+};
+
 // ------------------------------------------------------------------ início
 async function boot() {
   await document.fonts.load(`16px ${FONT}`).catch(() => {});
-  term.open(termEl);
-  try {
-    const webgl = new WebglAddon();
-    webgl.onContextLoss(() => webgl.dispose());
-    watchAtlas(webgl);
-    term.loadAddon(webgl);
-  } catch {
-    /* sem WebGL: fica o renderizador DOM */
-  }
   const info = await invoke("init");
-  panelWidth = info.config.panelWidth;
-  setPanel(info.config.panelVisible);
+  panelWidth = info.panelWidth;
+  setPanel(info.panelVisible);
   applyPanelWidth(panelWidth);
   booted = true;
   queueLayout();
-  fit.fit();
-  if (info.folderOk) {
-    startSession(info.config.lastFolder);
-  } else {
-    setFolderLabel(null);
-    showWelcome(info.config.lastFolder ? `A pasta anterior não existe mais: ${info.config.lastFolder}` : "");
+  // As abas voltam todas, na mesma ordem (decisão de produto 2). Só a ativa liga o estúdio; as
+  // outras voltam soltas e ligam ao serem abertas, na mesma conversa (--session <id>).
+  for (const t of info.tabs) {
+    const tab = makeTab(t.folder, t.sessionId);
+    tab.released = t.folderOk;
+    tab.missing = !t.folderOk;
+    tabs.push(tab);
   }
+  fillRecents($("menu").querySelector(".recent-list"));
+  if (tabs.length) activate(tabs[Math.min(info.activeTab, tabs.length - 1)]);
+  else showWelcome();
+  invoke("panel_state").then((list) => list.forEach((s) => onSnapshot(s)), () => {});
 }
 boot();

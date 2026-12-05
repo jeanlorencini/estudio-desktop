@@ -1,4 +1,5 @@
-//! Fontes do painel: o que o agente DESTA sessão está usando para testar visualmente.
+//! Fontes do painel: o que o agente de cada aba está usando para testar visualmente. O painel mostra
+//! as da aba ativa; as das outras abas viram o sinal na própria aba (teste visual, precisa de você).
 //!
 //! - Área de trabalho: as camadas do BgDesk cujas chaves estão na memória dos `bgdesk.exe mcp`
 //!   descendentes da sessão (procs.rs). Lista e quadros vêm do `/ws` do BgDesk, por um cliente
@@ -73,16 +74,22 @@ pub struct ControlInfo {
 #[derive(Clone, Serialize, PartialEq, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    /// Aba dona da sessão.
+    pub tab: String,
     /// Geração da sessão (a da interface): retratos de sessões antigas são descartados lá.
     pub generation: u64,
     pub session: bool,
     pub sources: Vec<Source>,
     /// "on" | "off"
     pub bgdesk: &'static str,
+    /// Só no retrato da aba que tem o visualizador aberto.
     pub control: Option<ControlInfo>,
     /// Algo que impede o painel de mostrar uma fonte (dito na interface, não escondido).
     pub problem: Option<String>,
     pub browser_note: Option<String>,
+    /// Processos do projeto rodando na árvore da aba (um servidor que o agente deixou ligado, por
+    /// exemplo): fechar ou soltar a aba os encerraria.
+    pub extra: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -115,6 +122,8 @@ enum Sink {
 struct Shared {
     frames: Mutex<Option<Arc<Sink>>>,
     watch: Mutex<Option<Watch>>,
+    /// Janela à vista (nem minimizada nem escondida): sem isso, nenhum quadro sai.
+    visible: AtomicBool,
     /// Um quadro por vez a caminho da interface; o mais novo espera aqui.
     in_flight: Mutex<Option<Instant>>,
     pending: Mutex<Option<Frame>>,
@@ -126,7 +135,7 @@ struct Shared {
 
 impl Shared {
     fn watching(&self, source: &str) -> bool {
-        lock(&self.watch).as_ref().map(|w| w.source == source).unwrap_or(false)
+        self.visible.load(Ordering::SeqCst) && lock(&self.watch).as_ref().map(|w| w.source == source).unwrap_or(false)
     }
 
     fn frame(&self, source: &str, w: u64, h: u64, jpeg: Vec<u8>) {
@@ -202,6 +211,14 @@ struct Root {
     ctime: u64,
 }
 
+/// A sessão do estúdio de uma aba.
+#[derive(Clone)]
+struct TabRoot {
+    root: Option<Root>,
+    generation: u64,
+    browser_note: Option<String>,
+}
+
 #[derive(Clone)]
 pub enum ControlMode {
     Layer { key: String, source: String },
@@ -211,6 +228,8 @@ pub enum ControlMode {
 #[derive(Clone)]
 pub struct Control {
     id: u64,
+    /// Aba que abriu o visualizador (sempre a ativa): trocar de aba o fecha.
+    tab: String,
     mode: ControlMode,
     reason: String,
     saw_user: bool,
@@ -222,13 +241,12 @@ pub struct Control {
 
 /// Estado lido e escrito pelos comandos: trava sempre curta.
 struct Public {
-    root: Option<Root>,
-    generation: u64,
+    roots: HashMap<String, TabRoot>,
+    active: Option<String>,
     control: Option<Control>,
     opening: bool,
     layer_present: bool,
-    browser_note: Option<String>,
-    last: Snapshot,
+    last: HashMap<String, Snapshot>,
 }
 
 struct KeyScan {
@@ -252,6 +270,7 @@ struct ChromeInfo {
 }
 
 struct Browser {
+    tab: String,
     pid: u32,
     target: Option<Target>,
 }
@@ -278,6 +297,8 @@ struct Stream {
 struct Work {
     keys: HashMap<(u32, u64), KeyScan>,
     chrome: HashMap<(u32, u64), Option<ChromeInfo>>,
+    /// Processo da árvore que não é do estúdio (None = conhecido; Some(nome) = do projeto).
+    kinds: HashMap<(u32, u64), Option<String>>,
     /// Página preferida de cada navegador e quantas voltas seguidas outra apareceu primeiro.
     preferred: HashMap<u32, (String, u8)>,
     browsers: Vec<Browser>,
@@ -299,22 +320,59 @@ pub struct Fontes {
     wake_rx: Mutex<Option<Receiver<()>>>,
 }
 
+/// Classifica um processo da árvore de uma aba: o estúdio e as ferramentas dele (None), ou um
+/// processo do projeto (Some(nome)), que fechar ou soltar a aba encerraria.
+fn classify(p: &procs::Proc) -> Option<String> {
+    const KNOWN: [&str; 9] = [
+        "cmd.exe",
+        "conhost.exe",
+        "openconsole.exe",
+        "bgdesk.exe",
+        "chrome.exe",
+        "chrome-headless-shell.exe",
+        "msedge.exe",
+        "chrome_crashpad_handler.exe",
+        "crashpad_handler.exe",
+    ];
+    if KNOWN.contains(&p.name.as_str()) {
+        return None;
+    }
+    if p.name == "node.exe" {
+        let args = procs::command_line(p.pid).map(|c| procs::argv(&c)).unwrap_or_default();
+        let joined = args.join(" ").to_lowercase().replace('/', "\\");
+        // O pi (e os subagentes), o codegraph e o Playwright MCP do estúdio.
+        if ["pi-coding-agent", "codegraph", "@playwright\\mcp"].iter().any(|k| joined.contains(k)) {
+            return None;
+        }
+        let script = args
+            .iter()
+            .skip(1)
+            .find(|a| !a.starts_with('-'))
+            .and_then(|a| std::path::Path::new(a).file_stem().map(|s| s.to_string_lossy().into_owned()));
+        return Some(match script {
+            Some(s) => format!("node ({s})"),
+            None => "node".into(),
+        });
+    }
+    Some(p.name.trim_end_matches(".exe").to_string())
+}
+
 impl Fontes {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
             public: Mutex::new(Public {
-                root: None,
-                generation: 0,
+                roots: HashMap::new(),
+                active: None,
                 control: None,
                 opening: false,
                 layer_present: false,
-                browser_note: None,
-                last: Snapshot { bgdesk: "off", ..Default::default() },
+                last: HashMap::new(),
             }),
             work: Mutex::new(Work {
                 keys: HashMap::new(),
                 chrome: HashMap::new(),
+                kinds: HashMap::new(),
                 preferred: HashMap::new(),
                 browsers: Vec::new(),
                 desktop: None,
@@ -328,6 +386,7 @@ impl Fontes {
             shared: Arc::new(Shared {
                 frames: Mutex::new(None),
                 watch: Mutex::new(None),
+                visible: AtomicBool::new(true),
                 in_flight: Mutex::new(None),
                 pending: Mutex::new(None),
                 last_sent: Mutex::new(None),
@@ -356,17 +415,55 @@ impl Fontes {
         lock(&self.wake_rx).take()
     }
 
-    /// Nova sessão do estúdio (cmd.exe aberto pelo app), com a geração da interface.
-    pub fn set_root(&self, pid: Option<u32>, generation: u64, browser_note: Option<String>) {
+    /// Nova sessão do estúdio numa aba (cmd.exe aberto pelo app), com a geração da interface.
+    pub fn set_root(&self, tab: &str, pid: Option<u32>, generation: u64, browser_note: Option<String>) {
         let root = pid.and_then(|pid| procs::creation_time(pid).map(|ctime| Root { pid, ctime }));
         let mut p = lock(&self.public);
-        p.root = root;
-        p.generation = generation;
-        p.control = None;
-        p.browser_note = browser_note;
+        p.roots.insert(tab.to_string(), TabRoot { root, generation, browser_note });
+        if p.control.as_ref().map(|c| c.tab == tab).unwrap_or(false) {
+            p.control = None;
+        }
+        let old: Vec<String> = p.last.remove(tab).map(|s| s.sources.into_iter().map(|x| x.id).collect()).unwrap_or_default();
         drop(p);
-        lock(&self.shared.cache).clear();
+        lock(&self.shared.cache).retain(|id, _| !old.contains(id));
         self.wake();
+    }
+
+    /// A aba foi fechada ou solta: a sessão dela sai do painel.
+    pub fn remove_root(&self, tab: &str) {
+        let mut p = lock(&self.public);
+        p.roots.remove(tab);
+        if p.control.as_ref().map(|c| c.tab == tab).unwrap_or(false) {
+            p.control = None;
+        }
+        let old: Vec<String> = p.last.remove(tab).map(|s| s.sources.into_iter().map(|x| x.id).collect()).unwrap_or_default();
+        drop(p);
+        lock(&self.shared.cache).retain(|id, _| !old.contains(id));
+        self.wake();
+    }
+
+    /// A aba à vista: o painel e o controle são dela. Trocar de aba fecha o visualizador da outra.
+    pub fn set_active(&self, tab: Option<String>) {
+        let mut p = lock(&self.public);
+        if p.control.as_ref().map(|c| Some(&c.tab) != tab.as_ref()).unwrap_or(false) {
+            p.control = None;
+        }
+        p.active = tab;
+        drop(p);
+        self.wake();
+    }
+
+    /// Janela à vista ou não (minimizada ou escondida): sem quadros enquanto não estiver.
+    pub fn set_visible(&self, visible: bool) -> bool {
+        let was = self.shared.visible.swap(visible, Ordering::SeqCst);
+        if was != visible && visible {
+            // Ao voltar, a última imagem aparece na hora.
+            let source = lock(&self.shared.watch).as_ref().map(|w| w.source.clone());
+            if let Some(f) = source.and_then(|s| lock(&self.shared.cache).get(&s).cloned()) {
+                self.shared.deliver(f);
+            }
+        }
+        was != visible
     }
 
     pub fn subscribe(&self, ch: Channel<InvokeResponseBody>) {
@@ -384,8 +481,10 @@ impl Fontes {
         *lock(&self.shared.watch) = watch;
         *lock(&self.shared.pending) = None;
         // Ao passar a assistir uma fonte, a última imagem dela aparece na hora.
-        if let Some(f) = source.and_then(|s| lock(&self.shared.cache).get(&s).cloned()) {
-            self.shared.deliver(f);
+        if self.shared.visible.load(Ordering::SeqCst) {
+            if let Some(f) = source.and_then(|s| lock(&self.shared.cache).get(&s).cloned()) {
+                self.shared.deliver(f);
+            }
         }
         self.wake();
     }
@@ -394,22 +493,34 @@ impl Fontes {
         self.shared.frame_done();
     }
 
-    pub fn snapshot(&self) -> Snapshot {
-        lock(&self.public).last.clone()
+    /// Os retratos de todas as abas.
+    pub fn snapshots(&self) -> Vec<Snapshot> {
+        lock(&self.public).last.values().cloned().collect()
     }
 
-    /// Chave da camada de uma fonte "desktop:<chave>" que está no retrato atual desta sessão.
+    /// Chave da camada de uma fonte "desktop:<chave>" que está no retrato atual da aba ativa.
     pub fn layer_key(&self, source: &str) -> Option<String> {
         let p = lock(&self.public);
-        p.last.sources.iter().find(|s| s.id == source && s.kind == "desktop")?;
+        let snap = p.last.get(p.active.as_deref()?)?;
+        snap.sources.iter().find(|s| s.id == source && s.kind == "desktop")?;
         source.strip_prefix("desktop:").map(str::to_string)
     }
 
-    /// Começa a abrir o visualizador; devolve o id do controle.
+    /// Começa a abrir o visualizador (para a aba ativa); devolve o id do controle.
     pub fn begin_control(&self, mode: ControlMode, reason: String) -> u64 {
         let id = self.next_control.fetch_add(1, Ordering::SeqCst);
         let mut p = lock(&self.public);
-        p.control = Some(Control { id, mode, reason, saw_user: false, opened: Instant::now(), first_load_done: false, last_redirect: None });
+        let tab = p.active.clone().unwrap_or_default();
+        p.control = Some(Control {
+            id,
+            tab,
+            mode,
+            reason,
+            saw_user: false,
+            opened: Instant::now(),
+            first_load_done: false,
+            last_redirect: None,
+        });
         p.opening = true;
         drop(p);
         self.wake();
@@ -433,7 +544,6 @@ impl Fontes {
         lock(&self.public).control = None;
         self.wake();
     }
-
 
     /// Gancho da âncora (thread principal): para onde mandar o visualizador, se ele saiu da camada
     /// desta sessão. É uma barreira de interface: a página do BgDesk tem o cookie e os dados de
@@ -461,107 +571,130 @@ impl Fontes {
 
     // ------------------------------------------------------------ o ciclo
 
-    /// Uma volta: processos da sessão, conexões, controle e o retrato para a interface.
-    /// Devolve o retrato se ele mudou, e se o visualizador deve fechar.
-    pub fn tick(&self, viewer_open: bool) -> (Option<Snapshot>, bool) {
-        let (root, control) = {
+    /// Uma volta: processos de todas as abas (uma foto só), conexões, controle e os retratos.
+    /// Devolve os retratos que mudaram, e se o visualizador deve fechar.
+    pub fn tick(&self, viewer_open: bool) -> (Vec<Snapshot>, bool) {
+        let (roots, active, control) = {
             let p = lock(&self.public);
-            (p.root.clone(), p.control.clone())
+            (p.roots.clone(), p.active.clone(), p.control.clone())
         };
         let mut guard = lock(&self.work);
         let w = &mut *guard;
         let shared = self.shared.clone();
         let now = Instant::now();
+        let visible = shared.visible.load(Ordering::SeqCst);
 
-        // 1. Processos da sessão.
-        let session = root.as_ref().map(|r| procs::creation_time(r.pid) == Some(r.ctime)).unwrap_or(false);
-        let desc = match (&root, session) {
-            (Some(r), true) => procs::descendants(&procs::snapshot(), r.pid, r.ctime),
-            _ => Vec::new(),
-        };
+        // 1. Processos de cada aba (uma foto da máquina por volta).
+        let all = if roots.values().any(|r| r.root.is_some()) { procs::snapshot() } else { Vec::new() };
         let bgdesk_exe = bgdesk::exe();
-        let mut keys: Vec<String> = Vec::new();
-        let mut mcp_procs = 0;
+        struct TabWork {
+            session: bool,
+            keys: Vec<String>,
+            mcp_procs: usize,
+            /// Alguma chave desta aba ainda está sendo procurada (menos de 2 tentativas).
+            scanning: bool,
+            extra: Vec<String>,
+            chromes: Vec<(u32, u64)>,
+        }
+        let mut per_tab: HashMap<String, TabWork> = HashMap::new();
         let mut alive_ids = Vec::new();
-        for (p, ctime) in &desc {
-            if p.name != "bgdesk.exe" {
-                continue;
-            }
-            alive_ids.push((p.pid, *ctime));
-            let scan = w.keys.entry((p.pid, *ctime)).or_insert_with(|| KeyScan {
-                // Só o `bgdesk.exe mcp` instalado tem a camada de um agente; `bgdesk call` usa a `main`.
-                mcp: match (&bgdesk_exe, procs::command_line(p.pid)) {
-                    (Some(exe), Some(cmd)) => procs::is_bgdesk_mcp(&procs::argv(&cmd), exe),
-                    _ => false,
-                },
-                keys: Vec::new(),
-                tries: 0,
-                next: now,
-            });
-            if !scan.mcp {
-                continue;
-            }
-            mcp_procs += 1;
-            if scan.keys.is_empty() && scan.tries < 6 && now >= scan.next {
-                let found = procs::scan_agent_keys(p.pid);
-                // Exatamente uma chave por processo; mais de uma é ambíguo e nada é mostrado.
-                scan.keys = if found.len() == 1 { found } else { Vec::new() };
-                scan.tries += 1;
-                scan.next = now + Duration::from_secs(5);
-            }
-            for k in &scan.keys {
-                if !keys.contains(k) {
-                    keys.push(k.clone());
+        let mut seen_chrome = Vec::new();
+        let mut alive_kinds = Vec::new();
+        for (tab, tr) in &roots {
+            let session = tr.root.as_ref().map(|r| procs::creation_time(r.pid) == Some(r.ctime)).unwrap_or(false);
+            let desc = match (&tr.root, session) {
+                (Some(r), true) => procs::descendants(&all, r.pid, r.ctime),
+                _ => Vec::new(),
+            };
+            let mut tw = TabWork { session, keys: Vec::new(), mcp_procs: 0, scanning: false, extra: Vec::new(), chromes: Vec::new() };
+            for (p, ctime) in &desc {
+                alive_kinds.push((p.pid, *ctime));
+                if let Some(name) = w.kinds.entry((p.pid, *ctime)).or_insert_with(|| classify(p)).clone() {
+                    if !tw.extra.contains(&name) && tw.extra.len() < 4 {
+                        tw.extra.push(name);
+                    }
+                }
+                if BROWSERS.contains(&p.name.as_str()) {
+                    tw.chromes.push((p.pid, *ctime));
+                    seen_chrome.push((p.pid, *ctime));
+                }
+                if p.name != "bgdesk.exe" {
+                    continue;
+                }
+                alive_ids.push((p.pid, *ctime));
+                let scan = w.keys.entry((p.pid, *ctime)).or_insert_with(|| KeyScan {
+                    // Só o `bgdesk.exe mcp` instalado tem a camada de um agente; `bgdesk call` usa a `main`.
+                    mcp: match (&bgdesk_exe, procs::command_line(p.pid)) {
+                        (Some(exe), Some(cmd)) => procs::is_bgdesk_mcp(&procs::argv(&cmd), exe),
+                        _ => false,
+                    },
+                    keys: Vec::new(),
+                    tries: 0,
+                    next: now,
+                });
+                if !scan.mcp {
+                    continue;
+                }
+                tw.mcp_procs += 1;
+                if scan.keys.is_empty() && scan.tries < 6 && now >= scan.next {
+                    let found = procs::scan_agent_keys(p.pid);
+                    // Exatamente uma chave por processo; mais de uma é ambíguo e nada é mostrado.
+                    scan.keys = if found.len() == 1 { found } else { Vec::new() };
+                    scan.tries += 1;
+                    scan.next = now + Duration::from_secs(5);
+                }
+                if scan.keys.is_empty() && scan.tries < 2 {
+                    tw.scanning = true;
+                }
+                for k in &scan.keys {
+                    if !tw.keys.contains(k) {
+                        tw.keys.push(k.clone());
+                    }
                 }
             }
+            per_tab.insert(tab.clone(), tw);
         }
         w.keys.retain(|id, _| alive_ids.contains(id));
+        w.kinds.retain(|id, _| alive_kinds.contains(id));
 
-        // 2. Navegadores com porta de depuração (o Playwright desta sessão).
-        let mut seen_chrome = Vec::new();
-        let mut found = Vec::new();
-        for (p, ctime) in &desc {
-            if !BROWSERS.contains(&p.name.as_str()) {
-                continue;
-            }
-            seen_chrome.push((p.pid, *ctime));
-            let info = w.chrome.entry((p.pid, *ctime)).or_insert_with(|| {
-                let args = procs::argv(&procs::command_line(p.pid)?);
-                if procs::arg_value(&args, "--type").is_some() || procs::arg_value(&args, "--remote-debugging-port").is_none() {
-                    return None;
+        // 2. Navegadores com porta de depuração (o Playwright de cada aba).
+        let mut browsers = Vec::new();
+        for (tab, tw) in &per_tab {
+            for &(pid, ctime) in &tw.chromes {
+                let info = w.chrome.entry((pid, ctime)).or_insert_with(|| {
+                    let args = procs::argv(&procs::command_line(pid)?);
+                    if procs::arg_value(&args, "--type").is_some() || procs::arg_value(&args, "--remote-debugging-port").is_none() {
+                        return None;
+                    }
+                    let udd = PathBuf::from(procs::arg_value(&args, "--user-data-dir")?);
+                    // Só pasta local: um caminho de rede faria o app acessar outra máquina.
+                    procs::local_absolute(&udd).then_some(ChromeInfo { udd, port: None })
+                });
+                let Some(info) = info else { continue };
+                if info.port.is_none() {
+                    info.port = std::fs::read_to_string(info.udd.join("DevToolsActivePort"))
+                        .ok()
+                        .and_then(|s| s.lines().next().and_then(|l| l.trim().parse::<u16>().ok()))
+                        .filter(|p| *p != 0);
                 }
-                let udd = PathBuf::from(procs::arg_value(&args, "--user-data-dir")?);
-                // Só pasta local: um caminho de rede faria o app acessar outra máquina.
-                procs::local_absolute(&udd).then_some(ChromeInfo { udd, port: None })
-            });
-            let Some(info) = info else { continue };
-            if info.port.is_none() {
-                info.port = std::fs::read_to_string(info.udd.join("DevToolsActivePort"))
-                    .ok()
-                    .and_then(|s| s.lines().next().and_then(|l| l.trim().parse::<u16>().ok()))
-                    .filter(|p| *p != 0);
-            }
-            if let Some(port) = info.port {
-                found.push((p.pid, port));
+                let Some(port) = info.port else { continue };
+                let pages = http_get(port, "/json/list").map(|b| pages(&b)).unwrap_or_default();
+                let pref = w.preferred.entry(pid).or_insert_with(|| (String::new(), 0));
+                let target = if pref.0.is_empty() { choose_page(&pages, None) } else { choose_page(&pages, Some(&mut *pref)) };
+                if let Some(t) = &target {
+                    if pref.0 != t.id {
+                        *pref = (t.id.clone(), 0);
+                    }
+                }
+                browsers.push(Browser { tab: tab.clone(), pid, target });
             }
         }
         w.chrome.retain(|id, _| seen_chrome.contains(id));
-        let mut browsers = Vec::new();
-        for (pid, port) in found {
-            let pages = http_get(port, "/json/list").map(|b| pages(&b)).unwrap_or_default();
-            let pref = w.preferred.entry(pid).or_insert_with(|| (String::new(), 0));
-            let target = if pref.0.is_empty() { choose_page(&pages, None) } else { choose_page(&pages, Some(&mut *pref)) };
-            if let Some(t) = &target {
-                if pref.0 != t.id {
-                    *pref = (t.id.clone(), 0);
-                }
-            }
-            browsers.push(Browser { pid, target });
-        }
         w.preferred.retain(|pid, _| browsers.iter().any(|b| b.pid == *pid));
         w.browsers = browsers;
 
-        // 3. BgDesk: conexão só enquanto a sessão tem uma camada e o host está ligado de fato.
+        // 3. BgDesk: uma conexão para todas as abas, só enquanto alguma tem camada e o host está ligado de fato.
+        let all_keys: Vec<String> = per_tab.values().flat_map(|t| t.keys.iter().cloned()).collect();
         let host = bgdesk::host_up();
         let bg_on = host.is_some();
         if !bg_on {
@@ -571,7 +704,7 @@ impl Fontes {
             w.desktop = None;
             w.desktop_lost.get_or_insert(now);
         }
-        let want_desktop = bg_on && !keys.is_empty();
+        let want_desktop = bg_on && !all_keys.is_empty();
         if !want_desktop {
             if let Some(d) = w.desktop.take() {
                 d.stop.store(true, Ordering::SeqCst);
@@ -612,44 +745,51 @@ impl Fontes {
             w.layers_cache.clear();
         }
 
-        // 4. As fontes, na ordem: áreas de trabalho, depois navegadores.
-        let mut sources = Vec::new();
-        for key in &keys {
-            let Some(l) = w.layers_cache.iter().find(|l| l["key"].as_str() == Some(key)) else { continue };
-            let s = |n: &str| l[n].as_str().filter(|v| !v.is_empty()).map(str::to_string);
-            sources.push(Source {
-                id: format!("desktop:{key}"),
-                kind: "desktop",
-                state: s("state"),
-                doing: s("doing"),
-                last: s("last"),
-                last_ago_s: l["lastAgoMs"].as_u64().map(|ms| ms / 5000 * 5),
-                help: s("help"),
-                url: None,
-                page_title: None,
-            });
+        // 4. As fontes de cada aba, na ordem: áreas de trabalho, depois navegadores.
+        let mut sources_by_tab: HashMap<String, Vec<Source>> = HashMap::new();
+        for (tab, tw) in &per_tab {
+            let mut sources = Vec::new();
+            for key in &tw.keys {
+                let Some(l) = w.layers_cache.iter().find(|l| l["key"].as_str() == Some(key)) else { continue };
+                let s = |n: &str| l[n].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+                sources.push(Source {
+                    id: format!("desktop:{key}"),
+                    kind: "desktop",
+                    state: s("state"),
+                    doing: s("doing"),
+                    last: s("last"),
+                    last_ago_s: l["lastAgoMs"].as_u64().map(|ms| ms / 5000 * 5),
+                    help: s("help"),
+                    url: None,
+                    page_title: None,
+                });
+            }
+            for b in w.browsers.iter().filter(|b| &b.tab == tab) {
+                let (url, title) = match &b.target {
+                    Some(t) => (Some(safe_url(&t.url)), (!t.title.is_empty() && t.title != t.url).then(|| t.title.clone())),
+                    None => (None, None),
+                };
+                sources.push(Source {
+                    id: format!("browser:{}", b.pid),
+                    kind: "browser",
+                    state: None,
+                    doing: None,
+                    last: None,
+                    last_ago_s: None,
+                    help: None,
+                    url,
+                    page_title: title,
+                });
+            }
+            sources_by_tab.insert(tab.clone(), sources);
         }
-        for b in &w.browsers {
-            let (url, title) = match &b.target {
-                Some(t) => (Some(safe_url(&t.url)), (!t.title.is_empty() && t.title != t.url).then(|| t.title.clone())),
-                None => (None, None),
-            };
-            sources.push(Source {
-                id: format!("browser:{}", b.pid),
-                kind: "browser",
-                state: None,
-                doing: None,
-                last: None,
-                last_ago_s: None,
-                help: None,
-                url,
-                page_title: title,
-            });
-        }
-        lock(&shared.cache).retain(|id, _| sources.iter().any(|s| &s.id == id));
+        lock(&shared.cache).retain(|id, _| sources_by_tab.values().flatten().any(|s| &s.id == id));
 
-        // 5. Quadros: o que a interface assiste.
-        let watch = lock(&shared.watch).clone().filter(|wt| sources.iter().any(|s| s.id == wt.source));
+        // 5. Quadros: só da aba ativa, com a janela à vista.
+        let active_sources: &[Source] = active.as_ref().and_then(|a| sources_by_tab.get(a)).map(Vec::as_slice).unwrap_or(&[]);
+        let watch = lock(&shared.watch)
+            .clone()
+            .filter(|wt| visible && active_sources.iter().any(|s| s.id == wt.source));
         if let Some(d) = w.desktop.as_mut() {
             let spec = match &watch {
                 Some(wt) if wt.source.starts_with("desktop:") => {
@@ -685,16 +825,18 @@ impl Fontes {
         }
 
         // 6. Visualizador original: fecha ao devolver, ao dispensar o pedido, se a camada deixou de
-        //    ser desta sessão ou se o BgDesk desligou.
+        //    ser da aba ativa, se a aba mudou ou se o BgDesk desligou.
         let mut close = false;
         let mut saw_user = false;
         let mut layer_present = false;
         if let Some(c) = &control {
+            let tw = per_tab.get(&c.tab);
+            let session = tw.map(|t| t.session).unwrap_or(false) && active.as_deref() == Some(c.tab.as_str());
             if let ControlMode::Layer { key, .. } = &c.mode {
                 let layer = w.layers_cache.iter().find(|l| l["key"].as_str() == Some(key));
                 layer_present = layer.is_some();
                 let opening = c.opened.elapsed() < Duration::from_secs(3);
-                if !session || !bg_on || !keys.contains(key) {
+                if !session || !bg_on || !tw.map(|t| t.keys.contains(key)).unwrap_or(false) {
                     close = true;
                 } else if let Some(l) = layer {
                     let st = l["state"].as_str().unwrap_or("");
@@ -707,12 +849,15 @@ impl Fontes {
                 } else if w.desktop.is_some() && !w.layers_cache.is_empty() && !opening {
                     close = true;
                 }
-            } else if !bg_on {
+            } else if !bg_on || active.as_deref() != Some(c.tab.as_str()) {
                 close = true;
             }
         }
-        let problem = (mcp_procs > 0 && keys.is_empty() && w.keys.values().filter(|k| k.mcp).all(|k| k.tries >= 2))
-            .then(|| "Não consegui identificar a camada do BgDesk desta sessão.".to_string());
+        let problems: HashMap<String, String> = per_tab
+            .iter()
+            .filter(|(_, tw)| tw.mcp_procs > 0 && tw.keys.is_empty() && !tw.scanning)
+            .map(|(tab, _)| (tab.clone(), "Não consegui identificar a camada do BgDesk desta sessão.".to_string()))
+            .collect();
         drop(guard);
 
         let mut p = lock(&self.public);
@@ -729,31 +874,51 @@ impl Fontes {
         if p.opening {
             // Abrindo: nada expira nem fecha.
         } else if viewer_open && p.control.is_none() {
-            // Visualizador sem controle (corrida rara): fecha, não fica escondido gastando memória.
+            // Visualizador sem controle (corrida rara, ou troca de aba): fecha, não fica escondido gastando memória.
             close_viewer = true;
         } else if !viewer_open && p.control.as_ref().map(|c| c.opened.elapsed() > Duration::from_secs(3)).unwrap_or(false) {
             // Fechado por fora (filtro de navegação, por exemplo).
             p.control = None;
         }
         p.layer_present = layer_present;
-        let snap = Snapshot {
-            generation: p.generation,
-            session,
-            sources,
-            bgdesk: if bg_on { "on" } else { "off" },
-            control: p.control.as_ref().map(|c| ControlInfo {
-                source: match &c.mode {
-                    ControlMode::Layer { source, .. } => Some(source.clone()),
-                    ControlMode::Full => None,
+        let bgdesk = if bg_on { "on" } else { "off" };
+        let control_info = p.control.as_ref().map(|c| {
+            (
+                c.tab.clone(),
+                ControlInfo {
+                    source: match &c.mode {
+                        ControlMode::Layer { source, .. } => Some(source.clone()),
+                        ControlMode::Full => None,
+                    },
+                    reason: c.reason.clone(),
                 },
-                reason: c.reason.clone(),
-            }),
-            problem,
-            browser_note: p.browser_note.clone(),
-        };
-        let changed = snap != p.last;
-        p.last = snap.clone();
-        (changed.then_some(snap), close_viewer)
+            )
+        });
+        let mut changed = Vec::new();
+        for (tab, tr) in &roots {
+            // A aba pode ter sido fechada ou reaberta enquanto a volta rodava.
+            let Some(cur) = p.roots.get(tab) else { continue };
+            if cur.generation != tr.generation {
+                continue;
+            }
+            let tw = per_tab.get(tab);
+            let snap = Snapshot {
+                tab: tab.clone(),
+                generation: tr.generation,
+                session: tw.map(|t| t.session).unwrap_or(false),
+                sources: sources_by_tab.remove(tab).unwrap_or_default(),
+                bgdesk,
+                control: control_info.as_ref().filter(|(t, _)| t == tab).map(|(_, c)| c.clone()),
+                problem: problems.get(tab).cloned(),
+                browser_note: tr.browser_note.clone(),
+                extra: tw.map(|t| t.extra.clone()).unwrap_or_default(),
+            };
+            if p.last.get(tab) != Some(&snap) {
+                p.last.insert(tab.clone(), snap.clone());
+                changed.push(snap);
+            }
+        }
+        (changed, close_viewer)
     }
 }
 

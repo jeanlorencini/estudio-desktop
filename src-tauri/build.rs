@@ -19,18 +19,27 @@ fn main() {
     // ACL do app: cada comando precisa de permissão explícita na capability (só a webview "ui" tem).
     let commands = &[
         "init",
+        "tabs_save",
+        "recent_list",
         "pick_folder",
-        "confirm_restart",
+        "confirm",
+        "set_title",
         "pty_start",
         "pty_write",
         "pty_resize",
+        "pty_close",
         "panel_layout",
         "panel_subscribe",
         "panel_watch",
         "panel_state",
+        "panel_set_active",
+        "panel_wake",
         "panel_frame_done",
         "panel_control",
         "panel_control_close",
+        "close_ack",
+        "close_cancel",
+        "app_exit",
         "open_url",
     ];
     tauri_build::try_build(

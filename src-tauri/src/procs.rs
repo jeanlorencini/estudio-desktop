@@ -1,6 +1,7 @@
 //! Processos da sessão do estúdio: a árvore abaixo do cmd.exe que o app abriu, os argumentos de
 //! um processo e a chave da camada do BgDesk de cada `bgdesk.exe mcp`.
-//! Tudo é só leitura: nada aqui escreve em outro processo nem o encerra.
+//! Só leitura, com uma exceção: `terminate`, que encerra um processo da árvore de uma aba que
+//! sobrou depois de fechar o terminal dela, conferido pelo PID e pela hora de criação.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -15,8 +16,8 @@ use windows::Win32::System::Memory::{
     VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PAGE_GUARD, PAGE_NOACCESS,
 };
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_VM_READ,
+    GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Shell::CommandLineToArgvW;
 
@@ -65,16 +66,34 @@ pub fn snapshot() -> Vec<Proc> {
     out
 }
 
-/// Hora de criação (FILETIME em u64); distingue um PID reaproveitado.
-pub fn creation_time(pid: u32) -> Option<u64> {
-    let h = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+fn handle_ctime(h: &Handle) -> Option<u64> {
     let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { GetProcessTimes(h.0, &mut c, &mut e, &mut k, &mut u).ok()? };
     Some(((c.dwHighDateTime as u64) << 32) | c.dwLowDateTime as u64)
 }
 
+/// Hora de criação (FILETIME em u64); distingue um PID reaproveitado.
+pub fn creation_time(pid: u32) -> Option<u64> {
+    handle_ctime(&open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?)
+}
+
+/// Encerra o processo `pid` só se ele ainda for o mesmo (hora de criação `ctime`), conferido no
+/// mesmo handle usado para encerrar: um PID reaproveitado por outro programa nunca é tocado.
+pub fn terminate(pid: u32, ctime: u64) -> bool {
+    let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else { return false };
+    if handle_ctime(&h) != Some(ctime) {
+        return false;
+    }
+    unsafe { TerminateProcess(h.0, 1).is_ok() }
+}
+
+/// O host do BgDesk (e o que roda nas camadas dele) pode nascer dentro da árvore de uma aba, quando
+/// o `bgdesk.exe mcp` dela liga o BgDesk. Ele é de todas as sessões: nunca conta como da aba.
+pub const BGDESK_HOST: &str = "bgdeskw.exe";
+
 /// Descendentes de `root` (que precisa ter a hora de criação `root_ctime`). Um filho só conta se
 /// nasceu depois do pai: assim um PID reaproveitado por outro programa não entra na árvore.
+/// A subárvore do host do BgDesk fica de fora.
 pub fn descendants(procs: &[Proc], root: u32, root_ctime: u64) -> Vec<(Proc, u64)> {
     if creation_time(root) != Some(root_ctime) {
         return Vec::new();
@@ -89,6 +108,9 @@ pub fn descendants(procs: &[Proc], root: u32, root_ctime: u64) -> Vec<(Proc, u64
     let mut stack = vec![(root, root_ctime)];
     while let Some((pid, ctime)) = stack.pop() {
         for child in by_parent.get(&pid).map(Vec::as_slice).unwrap_or(&[]) {
+            if child.name == BGDESK_HOST {
+                continue;
+            }
             if let Some(c) = creation_time(child.pid) {
                 if c >= ctime && out.len() < 512 {
                     out.push(((*child).clone(), c));
@@ -122,7 +144,7 @@ pub fn command_line(pid: u32) -> Option<String> {
         let chars = us.Length as usize / 2;
         let start = us.Buffer.0 as usize;
         let base = buf.as_ptr() as usize;
-        if start < base || start % 2 != 0 || start + chars * 2 > base + buf.len() * 8 {
+        if start < base || !start.is_multiple_of(2) || start + chars * 2 > base + buf.len() * 8 {
             return None;
         }
         let slice = unsafe { std::slice::from_raw_parts(us.Buffer.0, chars) };
