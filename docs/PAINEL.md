@@ -1,6 +1,8 @@
 # Painel da direita: só o que o agente desta sessão está usando
 
-Análise da tarefa [TAREFA-PAINEL.md](../TAREFA-PAINEL.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Painel da sessão". As perguntas de produto estão no fim deste documento.
+Análise da tarefa [TAREFA-PAINEL.md](../TAREFA-PAINEL.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Painel da sessão".
+
+**Situação:** as perguntas de produto foram respondidas (1b, 2a, 3a, seção 5) e o desenho foi implementado e testado. Os resultados e a RAM medida antes e depois estão no [RELATORIO.md](../RELATORIO.md). Este documento guarda a análise e as medições feitas antes da implementação.
 
 ## 1. Diagnóstico
 
@@ -13,7 +15,7 @@ O painel promete "o que o agente está testando visualmente". O que ele mostra �
 | 3 | O navegador do Playwright não aparece | **Golfo de avaliação** e **Nielsen 1:** o teste visual mais comum (apps web) fica invisível. **Modelo conceitual:** o modelo do Jean ("o painel mostra a tela do agente") não bate com a imagem que o sistema passa ("o painel mostra o BgDesk"). | 3, grave |
 | 4 | Memória gasta com uma webview sem nada útil | Não é heurística de uso, mas pesa no limite de 300 MB (ver "RAM medida") | 2 |
 
-Pontuação atual pelo diagnóstico rápido: **ux-heuristics 5/10** (falham "o sistema mostra o que está acontecendo?", "dá para saber que página é esta?" e "algo me faz parar e pensar?"). **design-everyday-things 4/10** (falham descobribilidade e avaliação, ou seja, entender o que aconteceu; o mapeamento é fraco).
+Pontuação do painel antigo pelo diagnóstico rápido: **ux-heuristics 5/10** (falham "o sistema mostra o que está acontecendo?", "dá para saber que página é esta?" e "algo me faz parar e pensar?"). **design-everyday-things 4/10** (falham descobribilidade e avaliação, ou seja, entender o que aconteceu; o mapeamento é fraco).
 
 ## 2. O que foi verificado (fatos medidos, não suposições)
 
@@ -90,9 +92,9 @@ Uma frase para o Jean: **"O painel mostra a tela que o agente desta sessão est�
 | C. Mostrar só a última captura que o agente tirou | Não mexe em nada | Não é ao vivo |
 | D. Mudar o `mcp.json` | | Afeta todas as sessões, inclusive as de fora do app. Não é necessário, porque a opção A faz o mesmo só no app. |
 
-## 5. Perguntas de produto (antes de implementar)
+## 5. Perguntas de produto (respondidas: 1b, 2a, 3a)
 
-Estão no fim da resposta deste turno, numeradas, e são repetidas aqui para registro:
+As respostas do Jean estão nas decisões de produto 6 a 8 do DECISOES.md. As perguntas, como foram feitas:
 
 1. **Abrir e recolher o painel sozinho?**
    - (a) Nunca: só o indicador na barra.
@@ -109,3 +111,19 @@ Estão no fim da resposta deste turno, numeradas, e são repetidas aqui para reg
    - (b) Não; o painel mostra só a última captura.
    - (c) Mudar o `mcp.json`.
    - **Recomendação: (a).**
+
+## 6. Depois da implementação (diagnóstico rápido de novo)
+
+- **ux-heuristics, 9/10:**
+  - Nielsen 1: o estado está na barra e no painel ("Navegador ao vivo", "Área de trabalho: precisa de você", "Sem mudanças há 40 s").
+  - Nielsen 2: tudo em português, e as ações do BgDesk são traduzidas.
+  - Nielsen 3: o painel nunca fecha sozinho, e "Voltar ao painel" ou "Devolver ao agente" sempre está à mão.
+  - Nielsen 8: só a sessão atual aparece.
+  - O ponto que falta para 10: o controle acontece numa página em inglês que pede um segundo clique ("Take over"). A barra explica o passo, mas é uma troca de contexto.
+- **design-everyday-things, 9/10:**
+  - Mapeamento: o painel ao lado do terminal mostra a sessão daquele terminal.
+  - Signifier honesto: "Só para assistir" e a dica na imagem, que não finge ser clicável.
+  - Golfo de avaliação: o "Sem mudanças há…" separa uma tela parada de um painel travado.
+  - Restrição: a trava na camada impede ver a grade com as outras sessões.
+  - O mesmo ponto do controle em inglês tira 1.
+

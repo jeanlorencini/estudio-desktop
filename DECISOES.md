@@ -5,7 +5,9 @@ Escolhas técnicas do Estúdio Desktop, com o motivo de cada uma. As decisões d
 ## Pilha
 
 - **Tauri 2 (WebView2) + xterm.js 6 + portable-pty 0.9 (ConPTY).** Foi o ponto de partida sugerido na tarefa. Nenhuma outra pilha foi medida como melhor. O visualizador do BgDesk precisa de um navegador de verdade, e o WebView2 já vem no Windows 11, então o instalador não leva um Chromium próprio.
-- **Duas webviews na mesma janela** (`tauri` com a feature `unstable`, `Window::add_child`): `ui`, local, com terminal e barra, e `bgdesk`, que carrega o visualizador como página de nível superior. Iframe não serve por causa da CSP do BgDesk (`frame-ancestors 'none'`).
+- **Uma webview no uso normal, duas no controle** (`tauri` com a feature `unstable`, `Window::add_child`):
+  - `ui`, local, tem o terminal, a barra e o painel com a tela ao vivo.
+  - `bgdesk` carrega o visualizador original do BgDesk como página de nível superior, só enquanto o usuário assume o controle ou responde a um pedido de ajuda. Iframe não serve por causa da CSP do BgDesk (`frame-ancestors 'none'`).
 
 ## Terminal
 
@@ -20,38 +22,97 @@ Escolhas técnicas do Estúdio Desktop, com o motivo de cada uma. As decisões d
 - **O redimensionamento da PTY espera 80 ms** e, durante o arrasto do divisor, o terminal só é reajustado no fim. Cada redimensionamento faz o pi redesenhar a tela inteira.
 - `pty_start` e `pty_write` são assíncronos, e a sessão antiga é encerrada numa thread separada: uma colagem grande ou um ConPTY lento não congelam a janela.
 
-## Painel do BgDesk
+## Painel da sessão
 
-- **O link vem de `bgdesk workplace --print`**, capturado em memória pela saída padrão, sem janela de console. A porta é lida do `%LOCALAPPDATA%\BgDesk\host.json` (`webPort`), com 47631 como padrão.
-- **O token só existe na memória do processo Rust.** Ele vai direto para a webview `bgdesk` e nunca passa pela interface, por eventos, por logs, pelo `config.json` nem por mensagens de erro, que nunca incluem a saída do bgdesk. `ViewerLink` tem um `Debug` que esconde a URL.
-- **A webview do painel é InPrivate** (`incognito(true)`). O cookie de sessão e o histórico, que contém o link `/?t=`, não vão para o disco.
-- **A webview do painel não tem permissão de IPC.** São três barreiras:
+O painel mostra **a tela que o agente desta sessão está usando agora**: o navegador do Playwright ou a camada do BgDesk desta sessão. A análise com as skills, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.md). As decisões de produto 6 a 8, no fim, definem o comportamento.
+
+### De onde vêm as fontes
+
+- **A camada desta sessão é achada pela chave, nunca pelo nome.** O BgDesk dá a toda sessão do estúdio o nome "pi" (o `clientInfo.name`) e às vezes nome nenhum, numa camada criada por `ask_user`. A chave `agent-xxxxxxxx` é sorteada por cada processo `bgdesk.exe mcp` e só existe na memória dele e no BgDesk.
+- **Como o app acha a chave** (`procs.rs`):
+  1. Percorre a árvore de processos a partir do `cmd.exe` da sessão. Um filho só conta se nasceu depois do pai, o que protege contra PID reaproveitado.
+  2. Fica só com os `bgdesk.exe` cuja linha de comando, lida com `CommandLineToArgvW`, é exatamente `<bgdesk.exe instalado> mcp`.
+  3. Lê, só para leitura, a memória privada de cada um, procurando `agent-` + 8 hexadecimais em UTF-16.
+  4. Aceita **exatamente uma chave por processo**. Se achar mais de uma, o caso é ambíguo e nada é mostrado. Se não achar nenhuma, o painel diz "Não consegui identificar a camada do BgDesk desta sessão".
+  5. Guarda o resultado em cache por PID e hora de criação, e o pedaço lido é zerado depois.
+  6. Os números medidos: uma chave por processo, sempre batendo com uma camada viva; 39–53 ms por processo.
+  - Não existe outro caminho determinístico sem mudar o BgDesk: `/api/state` não traz PID, e o pipe do agente não é exposto.
+  - O `bgdesk call` rodado pelo agente via bash usa a camada fixa `main` e é ignorado. A `main` não tem dono e fica viva até `bgdesk down`: é a "Agent 2" das capturas.
+- **Camadas de subagentes contam como desta sessão:** cada subagente é um pi filho, com o seu próprio `bgdesk.exe mcp`.
+- **BgDesk ao vivo sem webview** (`fontes.rs`):
+  - O Rust conecta ao `/ws` como cliente nativo, com o cookie e o `Origin` da própria porta, e pede `watch` só da camada assistida, no modo `focus`.
+  - O `/ws` manda a lista de camadas (estado, `doing`, `last`, `help`) e um quadro só quando a imagem muda.
+  - O token continua só na memória do Rust, no cabeçalho do `/ws`.
+- **O app nunca liga o BgDesk.** `workplace --print` liga o host se ele estiver desligado. Por isso o app só o chama quando `host.json` diz `connected`, o PID dele é um `bgdeskw.exe` vivo e a porta responde (`bgdesk::host_up`). O token guardado é apagado quando o host cai. Ele só é pedido de novo depois de um 401/403 no `/ws`, com espera crescente de 5 a 60 s.
+- **Playwright ao vivo** (decisão 8):
+  - O app define `PLAYWRIGHT_MCP_CONFIG` nas sessões que ele abre. A config, em `%APPDATA%\br.estudio.desktop\playwright-mcp.json`, só acrescenta `--remote-debugging-port=0`.
+  - O Playwright MCP 0.0.86 mescla config < variáveis < argumentos, então `--headless --isolated` do `mcp.json` continuam valendo. O `mcp.json` e o `.pi-estudio` não mudam.
+  - O app procura os `chrome.exe`/`msedge.exe` descendentes da sessão sem `--type=` e com a porta, e lê a porta do `DevToolsActivePort` na pasta de perfil. Só aceita pasta local: um caminho de rede faria o app acessar outra máquina.
+  - Pega a página que o agente está usando em `/json/list`. Ela fica a mesma enquanto existir e só troca se outra página vier primeiro por duas voltas seguidas.
+  - Os quadros vêm de `Page.startScreencast`, por um segundo cliente CDP.
+- **A porta de depuração só é aberta se o Playwright do estúdio usar `--isolated`**, lido no `mcp.json` do `.pi-estudio`, só leitura. Num perfil persistente, ela exporia os logins guardados.
+  - Se a variável já existir no ambiente, ou se faltar o `--isolated`, o painel diz por que o navegador não aparece.
+  - **Risco aceito na decisão 8, dito com precisão:** enquanto o navegador do agente está aberto, qualquer programa local, de qualquer usuário desta máquina, pode comandá-lo pela porta. Isso inclui páginas em que o agente fez login durante a sessão. O perfil é temporário e some com o navegador.
+- **Navegador só para assistir:** nenhum clique do usuário vai para o navegador do agente. Uma ação humana mudaria a página entre o snapshot e a ação seguinte do agente.
+
+### Quadros e memória
+
+- **Um quadro por vez a caminho da interface, no máximo 8 por segundo.**
+  - Quadros intermediários são descartados, e o mais novo espera.
+  - Um marcapasso de 40 ms entrega o que espera, então a última imagem nunca se perde.
+  - A interface confirma cada quadro desenhado com `panel_frame_done`.
+  - O screencast do Chrome manda todos os quadros (`everyNthFrame: 1`). Com 2, uma página parada, que só gera um quadro, nunca aparecia.
+- **Os quadros chegam por memória compartilhada do WebView2** (`ICoreWebView2Environment12::CreateSharedBuffer` e `ICoreWebView2_17::PostSharedBufferToScript`). Eles não passam pela busca HTTP do IPC do Tauri, em que cada quadro grande era uma requisição e a memória dos processos *browser* e de rede do WebView2 crescia a cada uma (medido, ver RAM). O `Channel` fica como reserva para um runtime sem `SharedBuffer`.
+- **Canvas 2D na CPU** (`willReadFrequently`). Medido com quadros contínuos, o processo de GPU do WebView2 ficou com 127 MB nessa opção, contra 376 MB com `bitmaprenderer`, 378 MB com o canvas acelerado e 462 MB com `<img>`.
+- **O último quadro de cada fonte fica guardado no Rust.** A área de trabalho só manda quadro quando muda, então, ao voltar a assistir uma tela parada, a imagem aparece na hora em vez de "Aguardando a imagem…".
+- **Quadros só quando há quem veja:** painel visível, janela não minimizada (`visibilitychange`), visualizador fechado e sem arrasto do divisor em andamento.
+
+### Abrir, fechar e controlar
+
+- **Abre sozinho** quando aparece uma fonte desta sessão (decisão 6).
+- **Nunca fecha sozinho.**
+- Se o usuário esconder o painel, só um pedido de ajuda o reabre, até a próxima sessão.
+- Abrir sozinho não tira o teclado do terminal.
+- **"Assumir o controle" e o pedido de ajuda abrem o visualizador original** (decisão 7):
+  - Ele abre já em `#/layer/<chave>`, numa webview InPrivate criada só nessa hora. A página do BgDesk é em inglês, então a barra de controle explica o segundo passo ("Take over", "Hand back").
+  - O visualizador **fecha sozinho** quando o usuário devolve (estado `user` e depois outro), quando o pedido some sem ele assumir, quando a camada deixa de ser desta sessão ou quando o BgDesk desliga.
+  - Com o controle na mão, o botão da barra vira "Devolver ao agente". Fechar a página devolve a camada (o BgDesk registra "the page closed").
+- **Trava na camada** (`panel_native::on_source_changed`):
+  - Só a primeira carga pode ter `/?t=`, que o servidor troca por cookie. Depois, só `/`, sem query e com a âncora da camada.
+  - O "voltar", o Esc ou uma âncora apagada levam de volta à camada, com no máximo um redirecionamento a cada 400 ms. Com a camada sumindo, a trava não redireciona, e o ciclo fecha o visualizador.
+  - É uma **barreira de interface**: a página do BgDesk tem o cookie e os dados de todas as camadas. A trava impede que a grade com outras sessões fique na tela.
+- **O visualizador nunca fica órfão.** Cada abertura tem um id. Se o controle mudou enquanto abria, por troca de sessão ou pedido dispensado, ele é fechado. Visualizador aberto sem controle também é fechado no ciclo seguinte.
+- **"Ver todas as camadas do BgDesk"**, discreto, no estado vazio e só com o BgDesk ligado: a saída para quando a chave não é achada.
+
+### Concorrência
+
+- **Duas travas.**
+  - `public`, curta, guarda o retrato, o controle e a raiz da sessão. É usada pelos comandos e pelo gancho da âncora, que roda na thread principal.
+  - `work` é só da thread do painel, que faz a E/S lenta (memória de processos, HTTP do DevTools com prazo total de 800 ms, `print_link`, conexão) sem segurar `public`.
+  - Os comandos `panel_*` são assíncronos.
+- **Geração da sessão nos retratos:** a interface descarta retratos de uma sessão anterior que cheguem durante a troca de pasta, e o controle é zerado em toda sessão nova.
+- **Sem `/ws` por mais de 5 s,** a lista de camadas guardada é descartada: nada de mostrar um estado velho como se estivesse ao vivo.
+
+### Visualizador, token e foco (continuam da tarefa anterior)
+
+- **O token só existe na memória do processo Rust.** Ele vai direto para a webview `bgdesk` e para o cabeçalho do `/ws`, e nunca passa pela interface, por eventos, por logs, pelo `config.json` nem por mensagens de erro, que nunca incluem a saída do bgdesk. `ViewerLink` tem um `Debug` que esconde a URL.
+- **A webview do visualizador é InPrivate** (`incognito(true)`). O cookie de sessão e o histórico, que contém o link `/?t=`, não vão para o disco.
+- **A webview do visualizador não tem permissão de IPC.** São três barreiras:
   1. O ACL do app (`build.rs` com `AppManifest::commands`) exige permissão explícita para cada comando, e só a capability `ui`, que vale apenas para a webview `ui`, tem essas permissões.
   2. O Tauri 2.13 nega IPC a origens remotas sem a opção `remote` na capability. A dependência está fixada em `2.13`.
   3. Todo comando confere `webview.label() == "ui"`.
-- **Filtros no painel:** a navegação fica presa a `http://127.0.0.1:<porta>`, e o `on_page_load` fecha o painel se a página sair de lá. Novas janelas e downloads são negados, as ferramentas de desenvolvedor e os atalhos do navegador ficam desligados.
+- **Filtros no visualizador:** a navegação fica presa a `http://127.0.0.1:<porta>`, e o `on_page_load` fecha o visualizador se a página sair de lá. Novas janelas e downloads são negados, as ferramentas de desenvolvedor e os atalhos do navegador ficam desligados.
 - **Filtros na `ui`:** a navegação fica presa a `tauri.localhost` e os atalhos do navegador (F5, Ctrl+R, Ctrl+P) ficam desligados. A CSP inclui `object-src`, `base-uri`, `form-action` e `frame-src 'none'`.
 - **`open_url`** só abre `http(s)` que não seja local. Um link do visualizador, com token, impresso no terminal não vai parar no histórico do navegador padrão. O destino dos links aparece numa dica antes do Ctrl+clique.
-- **Estados:** conectando, ligando, ao vivo, desligado e falhou. Um vigia testa a porta a cada 2 s. Depois de **duas falhas seguidas**, o app fecha a webview do painel, o que libera o processo de renderização, e mostra "O BgDesk está desligado" com o botão **Ligar o BgDesk**, que roda `workplace --print` e recarrega.
-- **Reconexão automática só na transição** de porta morta para viva, por exemplo quando um agente liga o BgDesk. Depois de um erro, o app não tenta de novo em laço; espera o botão. Se a porta não responde depois do `--print`, o app mostra o erro em vez de navegar para uma página vazia.
-- Ao abrir o app com o BgDesk desligado, ele **não** é ligado automaticamente (decisão de produto 2).
-- **Ligar o host leva cerca de 36 s** (medido). Por isso o botão mostra um estado "Ligando…" com animação, e o tempo limite é de 120 s.
-- **Foco:** criar, recarregar, mostrar ou esconder o painel e arrastar o divisor sempre devolvem o teclado ao terminal. Os botões da barra não pegam foco. Clicar dentro do visualizador dá o teclado a ele, porque é uma ação explícita (decisão 3). O app nunca puxa o foco de outro programa: só devolve o teclado ao terminal se a janela já estiver em primeiro plano.
+- **Foco:** abrir o visualizador (mesmo sozinho, num pedido de ajuda), mostrar ou esconder o painel e arrastar o divisor sempre devolvem o teclado ao terminal. Os botões da barra não pegam foco. Clicar dentro do visualizador dá o teclado a ele, porque é uma ação explícita (decisão 3). Os botões do painel também não pegam foco. O app nunca puxa o foco de outro programa: só devolve o teclado ao terminal se a janela já estiver em primeiro plano.
 - **Ctrl+Shift+B com o foco no visualizador** funciona por um gancho nativo do WebView2 (`AcceleratorKeyPressed` do controller, em `panel_native.rs`). Nada é injetado na página do BgDesk, como pedia a decisão 3.
-- **Painel escondido:** o WebView2 recebe `MemoryUsageTargetLevel = Low` e volta ao normal quando o painel reaparece.
+- **Painel escondido com o visualizador aberto:** o WebView2 dele recebe `MemoryUsageTargetLevel = Low` e volta ao normal quando o painel reaparece.
 - **Largura e visibilidade do painel** ficam em `%APPDATA%\br.estudio.desktop\config.json`, junto com a última pasta, sem token. Clique duplo no divisor volta à largura padrão (560 px).
+- A CSP da `ui` aceita imagens `blob:`; os quadros são desenhados num canvas.
 
-## Painel da sessão (tarefa do painel, em andamento)
+### Teste
 
-A análise, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.md). Decisões técnicas já fechadas (as de produto aguardam as perguntas 1 a 3 de lá):
-
-- **A camada desta sessão é achada pela chave, nunca pelo nome.** O BgDesk dá a toda sessão do estúdio o nome "pi" (o `clientInfo.name`), e às vezes nome nenhum (camada criada por `ask_user`). A chave `agent-xxxxxxxx` é aleatória, gerada por cada processo `bgdesk.exe mcp`, e só existe na memória dele e no BgDesk.
-- **Como o app descobre a chave:** percorre a árvore de processos a partir do `cmd.exe` da sessão, acha os `bgdesk.exe` descendentes (o do pi e os dos subagentes) e lê, só para leitura, a memória privada de cada um procurando `agent-` + 8 hexadecimais em UTF-16. Fica com as chaves que também estão em `/api/state`. Medido com duas sessões reais: uma chave por processo, sempre batendo com uma camada viva, em 39–53 ms por processo. A leitura é feita uma vez por processo, com cache por PID e hora de criação. Não existe outro caminho determinístico sem mudar o BgDesk: `/api/state` não traz PID, e o pipe do agente não é exposto. Um `bgdesk call` rodado pelo agente via bash também é descendente, mas não tem chave `agent-`: usa a camada `main` e é ignorado. Se o formato da chave mudar numa versão futura do BgDesk, nada é achado, e o painel diz isso e oferece o visualizador completo, em vez de adivinhar.
-- **Camadas de subagentes contam como desta sessão:** cada subagente é um pi filho, com o seu próprio `bgdesk.exe mcp`, e portanto a sua própria camada.
-- **A camada `main` (da CLI) nunca é desta sessão.** Ela não tem dono e fica viva até `bgdesk down`. É a "Agent 2" das capturas.
-- **BgDesk ao vivo sem a webview:** o Rust se conecta ao `/ws` como cliente nativo, com o cookie e o `Origin` da própria porta, e pede `watch` só da nossa chave, no modo `focus`. O `/ws` manda um quadro só quando ele muda e traz a lista de camadas a cada segundo (estado, `doing`, `last`, `help`). O token continua só na memória do Rust.
-- **Playwright ao vivo, se a pergunta 3 for respondida com sim:** `Page.startScreencast` por um segundo cliente CDP no Rust. A porta vem do `DevToolsActivePort`, na pasta de perfil que aparece na linha de comando do Chrome descendente da sessão. A prova de conceito com o 0.0.86 está em docs/PAINEL.md. O app só define `PLAYWRIGHT_MCP_CONFIG` se a variável ainda não existir no ambiente.
-- **Playwright só para assistir:** nenhum clique ou tecla do Jean vai para o navegador do agente. Uma ação humana ali mudaria a página entre um snapshot e a ação seguinte do agente, e as referências do snapshot deixariam de valer.
+- **Perfil de teste:** com `ESTUDIO_DESKTOP_PERFIL` (caminho absoluto), as preferências e o perfil do WebView2 ficam nessa pasta. Assim o exe de release roda ao lado do app instalado, em uso, sem dividir o processo do WebView2 nem o `config.json` com ele.
 - **O BgDesk instalado (1.0.0, `e2773e7`) foi conferido contra o repositório baixado:** os arquivos da página são idênticos, e as rotas e operações usadas estão na DLL.
 
 ## Pasta do projeto
@@ -69,16 +130,25 @@ A análise, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.m
 ## RAM
 
 - Medição com `scripts/medir-ram.ps1`: soma a árvore de processos e separa o app (exe, WebView2, OpenConsole) do estúdio (cmd e tudo abaixo dele). O script mostra três métricas: working set somado, working set privado e commit. O critério de 300 MB é o working set privado ou o commit (decisão de produto 1). Os números estão no RELATORIO.md.
-- **As duas webviews já dividem o mesmo ambiente WebView2.** Há um único processo de navegador, uma GPU, um processo de rede e um de armazenamento; só os dois renderers são separados, porque a origem e o perfil (InPrivate) são diferentes. Por isso a "redução barata" sugerida já estava em vigor. Juntar os renderers exigiria desligar o isolamento de sites e o InPrivate, piorando a segurança do token, e não foi feito.
-- Flags testadas no WebView2 que **não** ajudaram: `--disable-gpu` (o processo de GPU continua, o working set não muda), `--enable-features=NetworkServiceInProcess` (ignorada) e `--renderer-process-limit=1` com `--disable-site-isolation-trials` (as duas webviews continuam em renderers separados). `--in-process-gpu` faz o WebView2 falhar ao criar a webview (0x8007139F).
+- **No uso normal há uma webview só.** O visualizador do BgDesk, que antes ficava sempre aberto, renderizando miniaturas de todas as camadas, só existe durante o controle. No uso longo, o renderer dele crescia: medido de 60 para 76 MB em 10 min, e o app instalado do Jean chegou a 374 MB de commit depois de horas.
+- **Quando o visualizador abre, as duas webviews dividem o mesmo ambiente WebView2:** um processo de navegador, uma GPU, um de rede e um de armazenamento; só os renderers são dois, porque a origem e o perfil (InPrivate) são diferentes. Juntar os renderers exigiria desligar o isolamento de sites e o InPrivate, piorando a segurança do token.
+- **Quadros do painel:** a escolha do canvas na CPU, da memória compartilhada e do limite de 8 quadros/s está em "Quadros e memória", com os números.
+- Flags testadas no WebView2 que **não** ajudaram (tarefa anterior):
+  - `--disable-gpu`: o processo de GPU continua, e o working set não muda.
+  - `--enable-features=NetworkServiceInProcess`: ignorada.
+  - `--renderer-process-limit=1` com `--disable-site-isolation-trials`: as duas webviews continuam em renderers separados.
+  - `--in-process-gpu`: faz o WebView2 falhar ao criar a webview (0x8007139F).
 
 ## Decisões de produto (respondidas)
 
 1. **RAM:** o critério é o working set privado ou o commit, os dois abaixo de 300 MB. O relatório informa as três métricas e compara com o PI-Desktop.
-2. **BgDesk desligado ao abrir:** o painel mostra "desligado" com o botão. O app nunca liga o BgDesk sozinho.
+2. **BgDesk desligado ao abrir:** o app nunca liga o BgDesk sozinho. Com o painel da sessão (decisões 6 a 8), o botão "Ligar o BgDesk" saiu: quem liga o BgDesk é o agente, quando usa a ferramenta. Sem nada visual, o painel diz "Nada visual agora".
 3. **Foco no visualizador:** só com clique do usuário. Nenhum script é injetado na página do BgDesk. O atalho funciona com o foco no painel pelo gancho nativo descrito acima.
 4. **Teste do BgDesk desligado:** feito numa área de trabalho Win32 separada e oculta (`scripts/desktop-oculto.ps1`), porque `bgdesk down` encerra tudo que roda nas camadas do BgDesk.
 5. **Atalho do painel:** Ctrl+Shift+B.
+6. **Painel abre e fecha sozinho?** Abre sozinho quando começa um teste visual ou quando o agente pede ajuda, e nunca fecha sozinho. Se o usuário o fechar, só um pedido de ajuda o reabre, até a próxima sessão.
+7. **Controle da camada:** híbrido. A vista própria do app, em português, é só para assistir, tanto o BgDesk quanto o Playwright. "Assumir o controle" e o pedido de ajuda abrem o visualizador original direto na camada desta sessão, e ele fecha quando o usuário devolve.
+8. **Playwright ao vivo:** o app define `PLAYWRIGHT_MCP_CONFIG` nas sessões que ele abre, sem mudar o `mcp.json` nem o `.pi-estudio`.
 
 ## Achados das revisões que ficaram de fora (e por quê)
 
@@ -86,3 +156,10 @@ A análise, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.m
 - **Atalho de teclado para trocar de pasta.** Ctrl+Shift+O já é do pi (filtro da árvore). A troca fica no botão da barra.
 - **Job Object para matar a árvore do estúdio.** O teste de troca de pasta mostrou zero processos órfãos só com o fechamento do ConPTY. Um Job Object poderia também matar o host do BgDesk quando o estúdio o liga.
 - **Zerar o token da memória (`zeroize`).** O valor também fica na memória do WebView2, onde o app não alcança.
+
+Da revisão do painel da sessão (segurança e robustez):
+
+- **Conferir o dono da porta do BgDesk antes de mandar o cookie.** O visualizador escuta pelo http.sys, então o dono da porta é o processo System (PID 4), não o `bgdeskw.exe`: a conferência não diria nada. No lugar, o token só é usado com `host_up` (PID do `host.json` vivo e sendo `bgdeskw.exe`) e é apagado quando o host cai.
+- **`catch_unwind` no ciclo do painel.** O perfil de release usa `panic = "abort"`, então não haveria o que capturar. O código evita `unwrap` em dados externos, e as travas toleram envenenamento.
+- **Clicar "Take over" pelo usuário.** O visualizador é do BgDesk, e a decisão de produto 3 proíbe injetar script nele. A barra de controle explica o segundo passo.
+- **Tentar de novo sozinho um pedido de ajuda cujo visualizador falhou ao abrir.** Repetir a cada segundo encheria a tela de erros. O pedido continua no painel com o botão "Abrir o pedido", e o erro aparece.
