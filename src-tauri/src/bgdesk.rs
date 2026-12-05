@@ -15,18 +15,19 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Ligar o host do zero levou ~36 s no teste; damos folga.
 const PRINT_TIMEOUT: Duration = Duration::from_secs(120);
 
-fn local_app_data() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default()
+/// %LOCALAPPDATA%, só se for absoluto (um caminho relativo apontaria para a pasta atual).
+fn local_app_data() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
-pub fn exe() -> PathBuf {
-    local_app_data().join("Programs").join("BgDesk").join("bgdesk.exe")
+pub fn exe() -> Option<PathBuf> {
+    local_app_data().map(|d| d.join("Programs").join("BgDesk").join("bgdesk.exe"))
 }
 
 /// Porta real anunciada pelo host (host.json → webPort); 47631 se não houver.
 pub fn read_port() -> u16 {
-    std::fs::read_to_string(local_app_data().join("BgDesk").join("host.json"))
-        .ok()
+    local_app_data()
+        .and_then(|d| std::fs::read_to_string(d.join("BgDesk").join("host.json")).ok())
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .and_then(|v| v.get("webPort")?.as_u64())
         .and_then(|p| u16::try_from(p).ok())
@@ -53,10 +54,9 @@ impl std::fmt::Debug for ViewerLink {
 
 /// Roda `bgdesk workplace --print` (liga o host se preciso) e captura o link em memória.
 pub fn print_link() -> Result<ViewerLink, String> {
-    let exe = exe();
-    if !exe.is_file() {
-        return Err("BgDesk não está instalado neste usuário.".into());
-    }
+    let Some(exe) = exe().filter(|p| p.is_file()) else {
+        return Err("O BgDesk não está instalado neste usuário.".into());
+    };
     let mut child = Command::new(&exe)
         .args(["workplace", "--print"])
         .stdin(Stdio::null())

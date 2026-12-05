@@ -16,5 +16,22 @@ fn main() {
         );
     }
     println!("cargo:rerun-if-changed=conpty");
-    tauri_build::build()
+    // ACL do app: cada comando precisa de permissão explícita na capability (só a webview "ui" tem).
+    let commands = &[
+        "init",
+        "pick_folder",
+        "confirm_restart",
+        "pty_start",
+        "pty_write",
+        "pty_resize",
+        "panel_layout",
+        "bgdesk_connect",
+        "bgdesk_status",
+        "open_url",
+    ];
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(commands)),
+    )
+    .expect("tauri-build falhou");
 }

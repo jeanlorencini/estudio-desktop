@@ -14,7 +14,7 @@
       </button>
       <span class="spacer"></span>
       <span id="bg-status" class="status" data-state="checking" role="status" aria-live="polite">
-        <i class="dot"></i><span id="bg-status-text">BgDesk: verificando…</span>
+        <i class="dot"></i><span id="bg-status-text">BgDesk: conectando…</span>
       </span>
       <button id="panel-btn" class="bar-btn" aria-pressed="true" title="Mostrar ou esconder o painel do BgDesk (Ctrl+Shift+B)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
@@ -29,7 +29,10 @@
           <div class="card">
             <h1>Estúdio</h1>
             <p id="welcome-text">Escolha a pasta do projeto. O estúdio abre nela.</p>
-            <button id="welcome-btn" class="primary">Escolher pasta do projeto</button>
+            <div class="actions">
+              <button id="welcome-retry" class="primary" hidden>Tentar de novo</button>
+              <button id="welcome-btn" class="primary">Escolher pasta do projeto</button>
+            </div>
             <p id="welcome-error" class="error" hidden></p>
           </div>
         </div>

@@ -70,7 +70,7 @@ body {
 #panel-btn[aria-pressed="true"] svg path { stroke: var(--blue); }
 kbd {
   font: 11px var(--ui-font);
-  color: var(--overlay0);
+  color: var(--subtext0);
   border: 1px solid var(--surface0);
   border-radius: 4px;
   padding: 0 4px;
@@ -128,7 +128,20 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
 .primary:hover { filter: brightness(1.08); }
 .primary:active { transform: translateY(1px); filter: brightness(0.95); }
 .primary:disabled { opacity: 0.5; cursor: default; }
-.primary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.primary:focus-visible, .secondary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.secondary {
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--surface1);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: 600 13px var(--ui-font);
+  cursor: pointer;
+}
+.secondary:hover { background: var(--surface0); }
+.secondary:disabled { opacity: 0.5; cursor: default; }
+.actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
 .spinner {
   width: 22px; height: 22px; margin: 4px auto 0;
@@ -136,6 +149,10 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .status .dot, .spinner { animation: none !important; }
+}
 
 @media (max-width: 900px) {
   kbd { display: none; }

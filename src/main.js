@@ -41,12 +41,17 @@ const term = new Terminal({
   fontFamily: FONT,
   fontSize: 16,
   cursorStyle: "bar",
-  cursorBlink: true,
+  cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
   scrollback: 9001,
   allowProposedApi: true,
   theme,
   windowsPty: { backend: "conpty", buildNumber: 26100 },
-  linkHandler: { activate: (e, uri) => openLink(e, uri) },
+  linkHandler: {
+    activate: (e, uri) => openLink(e, uri),
+    // Como o WT: mostra o destino do link antes do Ctrl+clique.
+    hover: (_e, uri) => (termEl.title = `${uri}\nCtrl+clique para abrir`),
+    leave: () => (termEl.title = ""),
+  },
 });
 const fit = new FitAddon();
 term.loadAddon(fit);
@@ -92,8 +97,13 @@ term.onData((data) => {
   }
   if (running) send(data);
 });
+// Redimensionar a PTY faz o pi redesenhar a tela inteira: só depois que o tamanho assenta.
+let resizeTimer = 0;
 term.onResize(({ cols, rows }) => {
-  if (running) invoke("pty_resize", { cols, rows }).catch(() => {});
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (running) invoke("pty_resize", { generation: gen, cols, rows }).catch(() => {});
+  }, 80);
 });
 
 function copySelection() {
@@ -153,47 +163,72 @@ async function startSession(f) {
   folder = f;
   setFolderLabel(f);
   $("welcome").hidden = true;
+  // A geração nasce aqui: saída e aviso de fim de sessões antigas são descartados sem corrida.
+  const my = ++gen;
   running = false;
   exited = false;
   pending = "";
   term.reset();
   fit.fit();
   const channel = new Channel();
-  channel.onmessage = (buf) => term.write(new Uint8Array(buf));
+  channel.onmessage = (buf) => {
+    if (my === gen) term.write(new Uint8Array(buf));
+  };
   try {
-    gen = await invoke("pty_start", { folder: f, cols: term.cols, rows: term.rows, onData: channel });
+    await invoke("pty_start", { folder: f, generation: my, cols: term.cols, rows: term.rows, onData: channel });
+    if (my !== gen) return;
     running = true;
     term.focus();
   } catch (err) {
-    showWelcome(String(err));
+    if (my === gen) showWelcome(String(err), f);
   }
+}
+
+function exitLabel(code) {
+  if (code == null) return "";
+  // Códigos NTSTATUS (ex.: 0xC000013A) ficam legíveis em hexadecimal.
+  return code > 0xffff ? ` (código 0x${code.toString(16).toUpperCase()})` : ` (código ${code})`;
 }
 
 listen("pty-exit", ({ payload }) => {
   if (payload.generation !== gen) return;
   running = false;
   exited = true;
-  const code = payload.code == null ? "" : ` (código ${payload.code})`;
-  term.write(`\r\n\x1b[0m\x1b[2m[O estúdio terminou${code}. Enter reinicia nesta pasta.]\x1b[0m\r\n`);
+  term.write(`\r\n\x1b[0m\x1b[2m[O estúdio terminou${exitLabel(payload.code)}. Enter reinicia nesta pasta.]\x1b[0m\r\n`);
 });
 
+function baseName(p) {
+  return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+}
+
 function setFolderLabel(f) {
-  $("folder-name").textContent = f || "Escolher pasta…";
+  // O nome do projeto primeiro (é o que some quando o caminho é cortado); o caminho completo na dica.
+  $("folder-name").textContent = f ? baseName(f) : "Escolher pasta…";
   $("folder-btn").title = f ? `${f}\nClique para trocar a pasta do projeto` : "Escolher a pasta do projeto";
 }
 
-function showWelcome(error) {
+let retryFolder = null;
+function showWelcome(error, retry = null) {
+  retryFolder = retry;
   $("welcome").hidden = false;
   $("welcome-error").hidden = !error;
   $("welcome-error").textContent = error || "";
-  $("welcome-btn").focus();
+  // Se a pasta não é o problema (ex.: estúdio não encontrado), a ação principal é tentar de novo.
+  $("welcome-retry").hidden = !retry;
+  $("welcome-btn").className = retry ? "secondary" : "primary";
+  $("welcome-btn").textContent = retry ? "Escolher outra pasta" : "Escolher pasta do projeto";
+  (retry ? $("welcome-retry") : $("welcome-btn")).focus();
 }
 
 let picking = false;
 function setPicking(on) {
   picking = on;
   $("welcome-btn").disabled = on;
-  $("welcome-btn").textContent = on ? "Abrindo o seletor de pasta…" : "Escolher pasta do projeto";
+  $("welcome-btn").textContent = on
+    ? "Abrindo o seletor de pasta…"
+    : retryFolder
+      ? "Escolher outra pasta"
+      : "Escolher pasta do projeto";
   $("folder-btn").disabled = on;
   if (!folder) $("folder-name").textContent = on ? "Abrindo o seletor…" : "Escolher pasta…";
 }
@@ -230,7 +265,10 @@ function applyPanelWidth(w) {
 }
 
 let layoutQueued = false;
-function reportPanel(persistWidth = null) {
+let booted = false; // nada é enviado antes de ler as preferências (senão "escondido" se perderia)
+let dragging = false;
+function reportPanel({ persistWidth = null, persistVisible = false } = {}) {
+  if (!booted) return;
   const r = panelEl.getBoundingClientRect();
   invoke("panel_layout", {
     x: r.left,
@@ -238,29 +276,49 @@ function reportPanel(persistWidth = null) {
     width: r.width,
     height: r.height,
     visible: panelVisible,
+    persistVisible,
     persistWidth,
   }).catch(() => {});
 }
 function queueLayout() {
-  if (layoutQueued) return;
+  if (layoutQueued || !booted) return;
   layoutQueued = true;
   requestAnimationFrame(() => {
     layoutQueued = false;
     applyPanelWidth(panelWidth);
     reportPanel();
-    fit.fit();
+    // Durante o arrasto o terminal só é reajustado no fim.
+    if (!dragging) fit.fit();
   });
 }
 new ResizeObserver(queueLayout).observe($("body"));
 new ResizeObserver(queueLayout).observe(termEl);
+// Mudança de escala (monitor com outro DPI): reposiciona o painel nativo.
+function watchScale() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+    "change",
+    () => {
+      queueLayout();
+      watchScale();
+    },
+    { once: true },
+  );
+}
+watchScale();
 
 function togglePanel(force) {
-  panelVisible = typeof force === "boolean" ? force : !panelVisible;
+  const user = typeof force !== "boolean";
+  panelVisible = user ? !panelVisible : force;
   document.body.classList.toggle("panel-hidden", !panelVisible);
   $("panel-btn").setAttribute("aria-pressed", String(panelVisible));
-  queueLayout();
+  if (user) {
+    reportPanel({ persistVisible: true });
+    queueLayout();
+  }
   term.focus();
 }
+// Ctrl+Shift+B apertado com o foco no visualizador (gancho nativo no Rust).
+listen("toggle-panel", () => togglePanel());
 
 splitter.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
@@ -268,6 +326,7 @@ splitter.addEventListener("pointerdown", (e) => {
   splitter.setPointerCapture(e.pointerId);
   const startX = e.clientX;
   const startW = panelEl.getBoundingClientRect().width;
+  dragging = true;
   splitter.classList.add("dragging");
   document.body.classList.add("dragging");
   const move = (ev) => {
@@ -278,19 +337,23 @@ splitter.addEventListener("pointerdown", (e) => {
     splitter.removeEventListener("pointermove", move);
     splitter.removeEventListener("pointerup", up);
     splitter.removeEventListener("pointercancel", up);
+    splitter.removeEventListener("lostpointercapture", up);
+    dragging = false;
     splitter.classList.remove("dragging");
     document.body.classList.remove("dragging");
-    reportPanel(panelWidth);
+    reportPanel({ persistWidth: panelWidth });
+    fit.fit();
     term.focus();
   };
   splitter.addEventListener("pointermove", move);
   splitter.addEventListener("pointerup", up);
   splitter.addEventListener("pointercancel", up);
+  splitter.addEventListener("lostpointercapture", up);
 });
 splitter.addEventListener("dblclick", () => {
   panelWidth = clampWidth(560);
   applyPanelWidth(panelWidth);
-  reportPanel(panelWidth);
+  reportPanel({ persistWidth: panelWidth });
   term.focus();
 });
 
@@ -340,6 +403,7 @@ for (const b of document.querySelectorAll(".bar-btn")) b.addEventListener("mouse
 $("panel-btn").addEventListener("click", () => togglePanel());
 $("folder-btn").addEventListener("click", chooseFolder);
 $("welcome-btn").addEventListener("click", chooseFolder);
+$("welcome-retry").addEventListener("click", () => retryFolder && startSession(retryFolder));
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && !termEl.contains(e.target)) {
     e.preventDefault();
@@ -359,10 +423,11 @@ async function boot() {
     /* sem WebGL: fica o renderizador DOM */
   }
   const info = await invoke("init");
-  panelVisible = info.config.panelVisible;
   panelWidth = info.config.panelWidth;
-  togglePanel(panelVisible);
+  togglePanel(info.config.panelVisible);
   applyPanelWidth(panelWidth);
+  booted = true;
+  queueLayout();
   fit.fit();
   if (info.folderOk) {
     startSession(info.config.lastFolder);
