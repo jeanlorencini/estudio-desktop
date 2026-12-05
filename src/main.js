@@ -331,6 +331,7 @@ function tabShortcut(e) {
   if (e.shiftKey && k === "b") return "panel";
   if (e.shiftKey && k === "n") return "newchat";
   if (e.shiftKey && k === "e") return "chats";
+  if (e.shiftKey && k === "j") return "jump";
   return null;
 }
 function runShortcut(action) {
@@ -338,6 +339,7 @@ function runShortcut(action) {
   else if (action === "menu") openMenu();
   else if (action === "newchat") newChat();
   else if (action === "chats") openChatMenu();
+  else if (action === "jump") jumpToWaiting();
   else if (action === "close" && active) closeTab(active);
   else if (action === "panel") togglePanel();
 }
@@ -513,6 +515,9 @@ listen("pty-status", ({ payload }) => {
     }
   }
   if (state === "working") tab.draft = false;
+  // Esperando uma decisão: o tipo (question | permission | auth) e a pergunta vêm do pi (docs/AVISOS.md).
+  tab.blockedKind = state === "blocked" ? (payload.kind ?? null) : null;
+  tab.blockedMsg = state === "blocked" ? (payload.message ?? null) : null;
   if ((state === "done" || state === "error") && (tab !== active || document.hidden)) tab.unseen = true;
   // Fim de turno: o título do chat pode ter aparecido (primeira mensagem ou /name).
   if (state !== "working" && tab.piState === "working") queueChatRefresh(tab.project);
@@ -600,13 +605,91 @@ function sweep() {
 }
 setInterval(sweep, SWEEP_MS);
 
+// ---- esperando você (docs/AVISOS.md)
+const BLOCKED_TEXT = { question: "Esperando sua resposta", permission: "Esperando sua permissão", auth: "Esperando seu login" };
+function needsText(t) {
+  if (t.piState === "blocked") {
+    const base = BLOCKED_TEXT[t.blockedKind] ?? "Esperando sua decisão";
+    return t.blockedMsg ? `${base}: ${t.blockedMsg}` : base;
+  }
+  const help = t.snap.sources.find((s) => s.help)?.help;
+  return help ? `Pediu sua ajuda na tela: ${help}` : "Precisa de você na tela";
+}
+function needsDetail(t) {
+  const since = t.needsSince ? ` · ${agoText((Date.now() - t.needsSince) / 1000)}` : "";
+  return needsText(t) + since;
+}
+
+// Cada chat que passa a esperar ganha a hora (para "há 2 min" e para ir ao mais antigo primeiro).
+// A barra ganha o aviso que leva até ele, e o Windows, o ícone sobreposto e o botão piscando.
+let attentionKey = "";
+let baseTitle = "Estúdio";
+let shownTitle = "";
+function waitingUnits() {
+  return tabs.filter((t) => t.needsSince).sort((a, b) => a.needsSince - b.needsSince);
+}
+function updateAttention() {
+  const now = Date.now();
+  let fresh = false;
+  for (const t of tabs) {
+    const needs = t.running && tabSignal(t)[0] === "needs";
+    if (needs && !t.needsSince) {
+      t.needsSince = now;
+      fresh = true;
+    } else if (!needs) t.needsSince = 0;
+  }
+  const waiting = waitingUnits();
+  renderAttention(waiting.filter((t) => t !== active));
+  setTitle();
+  const key = String(waiting.length);
+  if (fresh || key !== attentionKey) {
+    attentionKey = key;
+    invoke("attention", { waiting: waiting.length, flash: fresh }).catch(() => {});
+  }
+}
+function renderAttention(away) {
+  const btn = $("attention");
+  btn.hidden = !away.length;
+  if (!away.length) {
+    btn.dataset.text = "";
+    return;
+  }
+  const text = away.length === 1 ? `${unitLabel(away[0])} espera você` : `${away.length} esperam você`;
+  if (btn.dataset.text !== text) {
+    btn.dataset.text = text;
+    $("attention-text").textContent = text;
+    // Entrada visível quando o aviso muda (o olho percebe movimento na periferia).
+    btn.classList.remove("arrive");
+    void btn.offsetWidth;
+    btn.classList.add("arrive");
+  }
+  btn.title = `${away.map((t) => `• ${unitLabel(t)}: ${needsDetail(t)}`).join("\n")}\n\nClique para ir até lá (Ctrl+Shift+J)`;
+  btn.setAttribute("aria-label", `${text}. Ir até lá`);
+}
+// Vai ao chat que espera há mais tempo (fora o que está à vista); repetido, percorre todos.
+function jumpToWaiting() {
+  const next = waitingUnits().find((t) => t !== active);
+  if (next) activate(next);
+}
+function setBaseTitle(title) {
+  baseTitle = title;
+  setTitle();
+}
+// "⚠ " no começo do título enquanto algum chat espera: aparece no Alt+Tab e na barra de tarefas.
+function setTitle() {
+  const title = (tabs.some((t) => t.needsSince) ? "⚠ " : "") + baseTitle;
+  if (title === shownTitle) return;
+  shownTitle = title;
+  invoke("set_title", { title }).catch(() => {});
+}
+
 // ---- barra de abas
 function tabSignal(t) {
   if (t.missing) return ["missing", "A pasta não existe mais"];
   if (t.error && !t.running) return ["crashed", t.error];
   if (t.crashed && !t.running) return ["crashed", `O estúdio caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho`];
   if (t.running) {
-    if (t.piState === "blocked" || t.snap.sources.some((s) => s.state === "needs" || s.help)) return ["needs", "Precisa de você"];
+    if (t.piState === "blocked" || t.snap.sources.some((s) => s.state === "needs" || s.help)) return ["needs", needsDetail(t)];
     if (t.snap.sources.length) return ["visual", "Teste visual aberto"];
     if (t.starting) return ["working", "Abrindo o estúdio…"];
     if (t.piState === "working") return ["working", "O agente está trabalhando"];
@@ -643,6 +726,7 @@ function projectSignal(p) {
   return best;
 }
 
+let scrolledTo = null;
 function renderTabs() {
   const bar = $("tabbar");
   const keep = new Map([...bar.children].map((el) => [el.dataset.tab, el]));
@@ -699,11 +783,16 @@ function renderTabs() {
     return el;
   });
   bar.replaceChildren(...els);
-  bar.querySelector('.ptab[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Só quando a aba ativa muda: o redesenho periódico não tira a barra de onde o usuário a rolou.
+  if (scrolledTo !== activeProject) {
+    scrolledTo = activeProject;
+    bar.querySelector('.ptab[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   // Só "precisa de você" é anunciado ao leitor de tela.
   const needs = projects.filter((p) => p !== activeProject && projectSignal(p)[0] === "needs").map((p) => baseName(p.folder));
-  $("tabbar").setAttribute("aria-description", needs.length ? `Precisa de você: ${needs.join(", ")}` : "");
+  $("tabbar").setAttribute("aria-description", needs.length ? `Esperam você: ${needs.join(", ")}` : "");
   renderChatBar();
+  updateAttention();
 }
 
 function renderOverlay() {
@@ -756,7 +845,7 @@ function activate(tab) {
   ps = tab.panel;
   snap = tab.snap;
   invoke("panel_set_active", { tab: tab.id }).catch(() => {});
-  invoke("set_title", { title: `${baseName(tab.folder)} — Estúdio` }).catch(() => {});
+  setBaseTitle(`${baseName(tab.folder)} — Estúdio`);
   if (tab.term) {
     attachWebgl(tab);
     tab.fit.fit();
@@ -903,7 +992,7 @@ function showWelcome(error = "") {
   $("welcome").hidden = false;
   $("welcome-error").hidden = !error;
   $("welcome-error").textContent = error;
-  invoke("set_title", { title: "Estúdio" }).catch(() => {});
+  setBaseTitle("Estúdio");
   ps = newPanelState();
   snap = emptySnap(null);
   invoke("panel_set_active", { tab: null }).catch(() => {});
@@ -1014,7 +1103,7 @@ function renderChatBar() {
 }
 
 const CHAT_STATE = {
-  needs: "precisa de você",
+  needs: "espera você",
   visual: "teste visual",
   working: "trabalhando",
   done: "terminou",
@@ -1093,7 +1182,7 @@ function renderChatMenu() {
         b.querySelector(".sig").innerHTML = SIG_HTML[signal] || "<i></i>";
         b.querySelector(".mi-name").textContent = row.title;
         b.querySelector(".mi-when").textContent = when;
-        b.title = row.title;
+        b.title = signal === "needs" ? `${row.title}\n${needsDetail(row.unit)}` : row.title;
         b.addEventListener("mousedown", (e) => e.preventDefault());
         b.addEventListener("click", () => {
           if (row.unit) {
@@ -1471,6 +1560,8 @@ function renderStatus() {
 setInterval(() => {
   renderBadge();
   renderStatus();
+  // "há 2 min" nas dicas de quem espera.
+  if (tabs.some((t) => t.needsSince)) renderTabs();
 }, 1000);
 
 // Aba de fundo: só guarda o retrato e anota a tela nova (o painel abre quando a aba vier para a
@@ -1702,6 +1793,7 @@ for (const b of document.querySelectorAll(".bar-btn")) b.addEventListener("mouse
 $("panel-btn").addEventListener("click", () => togglePanel());
 $("new-tab").addEventListener("click", () => openMenu());
 $("chat-btn").addEventListener("click", () => openChatMenu());
+$("attention").addEventListener("click", () => jumpToWaiting());
 $("new-chat").addEventListener("click", () => newChat());
 $("welcome-btn").addEventListener("click", chooseFolder);
 window.addEventListener("keydown", (e) => {
@@ -1757,6 +1849,7 @@ globalThis.__TEST_BRIDGE__ = {
       piState: t.piState,
       draft: t.draft,
       signal: tabSignal(t)[0],
+      needs: t.needsSince ? needsText(t) : null,
       busy: busyReasons(t),
       sources: t.snap.sources.map((s) => s.id),
       extra: t.snap.extra,

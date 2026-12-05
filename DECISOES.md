@@ -222,6 +222,17 @@ Vários chats no mesmo projeto, com troca fácil e soltura de memória como a do
 - **Fechar a aba** encerra todos os chats do projeto. Se algum estiver ocupado, o diálogo lista cada um com o motivo. Fechar a janela usa "projeto · chat" quando o projeto tem mais de um chat aberto.
 - **`config.json` não mudou de formato:** uma entrada por projeto, com o chat à vista.
 
+## Esperando você
+
+O aviso de que a IA espera uma decisão humana. O diagnóstico pelas skills ux-heuristics e design-everyday-things e as camadas do aviso estão em [docs/AVISOS.md](docs/AVISOS.md).
+
+- **A fonte é o pi.** O estado `blocked` do OSC 7501 agora traz `kind` (question, permission ou auth) e `msg` (a primeira linha do diálogo, em base64). O Rust lê os dois (`Report::Blocked`), recusa um `kind` fora dessa lista e limpa a mensagem: uma linha, sem caracteres de controle, até 160 caracteres. A interface mostra a mensagem só como texto. O OSC 7501 não é assinado; por isso o pior que um texto forjado no terminal consegue é um aviso falso.
+- **O `questionnaire` passa `blocked` ao `ctx.ui.custom`** (decisão de produto 14). Antes, durante a pergunta, o pi informava `working`.
+- **Camadas:** aba (fundo e sublinhado amarelos, "!" com anel, dica com a pergunta e "há X"); aviso na barra ("! chats-b espera você", Ctrl+Shift+J leva ao que espera há mais tempo); título da janela com "⚠ "; ícone sobreposto na barra de tarefas enquanto espera, desenhado no Rust; botão da barra de tarefas piscando quando o aviso começa com a janela fora de foco (`request_user_attention`); linha "espera você" no seletor de conversas.
+- **`needsSince`** marca quando cada chat começou a esperar. A partir dele saem o "há X" e a ordem do Ctrl+Shift+J. O comando `attention` só é chamado quando o número de chats esperando muda ou quando um novo começa a esperar.
+- **A barra de abas só rola até a aba ativa quando a ativa muda.** As dicas com "há X" são redesenhadas a cada segundo enquanto alguém espera, e isso não pode tirar a barra do lugar.
+- **Ctrl+Shift+J:** livre no pi. O Ctrl+J, sem Shift, continua sendo a nova linha do pi.
+
 ## Pasta do projeto
 
 - **Substituído pelas abas** (seção "Abas de projeto"). O que continua: o seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor de pasta…". O seletor abre na pasta do projeto mais recente.
@@ -264,6 +275,8 @@ Das abas (TAREFA-ABAS.md). As decisões 1 a 3 da tarefa continuam valendo: ao ab
 12. **Conversa exata:** uma aba solta, restaurada ou que caiu reabre a conversa exata com `estudio.cmd --session <id>`, usando o id que o pi informou (OSC 7577). **Isto substitui a decisão 1 da tarefa nesse caso.** O `-c` continua para abrir um projeto pelo seletor ou pelos recentes, e também quando a aba ainda não tem id (uma conversa nova, antes da primeira mensagem).
 
 13. **Vários chats no mesmo projeto:** ficam dentro da aba do projeto, com um seletor de conversas e "Novo chat", como no OhMyGame. Cada chat não vira uma aba. Trocar de chat não interrompe o anterior. A escolha foi do Jean.
+
+14. **Detectar o `questionnaire`:** mudar o `%USERPROFILE%\.pi-estudio\extensions\questionnaire.ts` para passar `blocked: { kind: "question", message: <a pergunta> }` ao `ctx.ui.custom`. A escolha foi do Jean. O original está em `%TEMP%\estudio-avisos\questionnaire.ts.orig`.
 
 ## Achados das revisões que ficaram de fora (e por quê)
 

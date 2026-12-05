@@ -110,6 +110,37 @@ body {
   font: 700 10px/14px var(--ui-font); text-align: center;
 }
 .ptab[data-signal="needs"] .ptab-name { color: var(--yellow); }
+
+/* ---------- esperando você (docs/AVISOS.md) ---------- */
+/* A aba que espera se destaca na barra: fundo amarelado, sublinhado amarelo e o "!" com anel. */
+.ptab[data-signal="needs"] { background: color-mix(in srgb, var(--yellow) 14%, var(--mantle)); border-bottom-color: var(--yellow); }
+.ptab[data-signal="needs"]:hover { background: color-mix(in srgb, var(--yellow) 22%, var(--mantle)); }
+.ptab[data-signal="needs"][aria-selected="true"] { background: color-mix(in srgb, var(--yellow) 10%, var(--crust)); }
+:is(.ptab, .chat-item)[data-signal="needs"] .sig b, #attention b { animation: ring 1.8s ease-out infinite; }
+@keyframes ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--yellow) 70%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
+#attention-live { display: contents; }
+#attention {
+  flex: 0 1 auto; max-width: 320px; height: 24px; padding: 0 8px 0 4px; gap: 7px;
+  background: var(--yellow); color: var(--crust); font-weight: 600; border-color: var(--yellow);
+}
+#attention[hidden] { display: none; }
+#attention:hover { background: color-mix(in srgb, var(--yellow) 85%, white); color: var(--crust); }
+#attention:active { background: color-mix(in srgb, var(--yellow) 80%, black); }
+#attention b {
+  flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--crust); color: var(--yellow);
+  font: 700 11px/16px var(--ui-font); text-align: center;
+}
+#attention-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#attention kbd { color: var(--crust); border-color: color-mix(in srgb, var(--crust) 35%, transparent); opacity: 0.75; }
+#attention.arrive { animation: arrive 0.45s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes arrive { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.chat-item[data-signal="needs"] { background: color-mix(in srgb, var(--yellow) 10%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.ptab, .chat-item)[data-signal="needs"] .sig b, #attention b, #attention.arrive { animation: none; }
+}
 :is(.ptab, .chat-item)[data-signal="crashed"] .sig b, :is(.ptab, .chat-item)[data-signal="missing"] .sig b {
   width: 14px; height: 14px; border-radius: 50%; background: var(--red); color: var(--crust);
   font: 700 10px/14px var(--ui-font); text-align: center;
@@ -353,3 +384,5 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
 @media (max-width: 900px) {
   kbd { display: none; }
 }
+/* Janela estreita: o aviso fica com o essencial (o atalho continua na dica). */
+@media (max-width: 980px) { #attention kbd { display: none; } }
