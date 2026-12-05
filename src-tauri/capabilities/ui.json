@@ -18,6 +18,7 @@
     "allow-panel-subscribe",
     "allow-panel-watch",
     "allow-panel-state",
+    "allow-panel-frame-done",
     "allow-panel-control",
     "allow-panel-control-close",
     "allow-open-url"

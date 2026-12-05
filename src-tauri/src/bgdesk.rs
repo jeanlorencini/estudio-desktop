@@ -35,6 +35,25 @@ pub fn read_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+/// Porta do visualizador se o host do BgDesk está ligado de fato: `host.json` diz "connected",
+/// o PID dele é um `bgdeskw.exe` vivo e a porta responde. Só então `workplace --print` é seguro:
+/// com o host desligado, esse comando o ligaria (o app nunca liga o BgDesk sozinho).
+pub fn host_up() -> Option<u16> {
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(local_app_data()?.join("BgDesk").join("host.json")).ok()?).ok()?;
+    if v.get("state")?.as_str()? != "connected" {
+        return None;
+    }
+    let pid = u32::try_from(v.get("pid")?.as_u64()?).ok()?;
+    let args = crate::procs::argv(&crate::procs::command_line(pid)?);
+    let image = std::path::Path::new(args.first()?).file_name()?.to_string_lossy().to_lowercase();
+    if image != "bgdeskw.exe" {
+        return None;
+    }
+    let port = read_port();
+    port_alive(port).then_some(port)
+}
+
 pub fn port_alive(port: u16) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok()

@@ -28,6 +28,7 @@ fn main() {
         "panel_subscribe",
         "panel_watch",
         "panel_state",
+        "panel_frame_done",
         "panel_control",
         "panel_control_close",
         "open_url",

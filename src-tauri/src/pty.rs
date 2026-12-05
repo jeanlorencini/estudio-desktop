@@ -86,11 +86,9 @@ pub fn spawn(
     cmd.env("PI_HYPERLINKS", "1");
     cmd.env("COLORTERM", "truecolor");
     // O Playwright MCP lê esta config, que só acrescenta --remote-debugging-port=0 ao navegador
-    // (decisão de produto 3 do painel). Se a variável já existe, a do usuário prevalece.
+    // (decisão de produto 3 do painel). Quem chama decide se ela vale (ver lib.rs).
     if let Some(cfg) = playwright_config {
-        if std::env::var_os("PLAYWRIGHT_MCP_CONFIG").is_none() {
-            cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
-        }
+        cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
     }
 
     let mut child = pair

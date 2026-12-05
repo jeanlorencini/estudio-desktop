@@ -6,12 +6,12 @@ mod procs;
 mod pty;
 
 use config::ConfigStore;
-use fontes::{Control, ControlMode, Fontes, Snapshot, Watch};
+use fontes::{ControlMode, Fontes, Snapshot, Watch};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
@@ -108,6 +108,37 @@ fn write_playwright_config(dir: &std::path::Path) -> Option<PathBuf> {
     Some(path)
 }
 
+/// O Playwright do estúdio usa `--isolated` (perfil temporário, em memória)? Só então a porta de
+/// depuração é aberta: num perfil persistente ela exporia os logins guardados nele.
+fn playwright_isolated() -> bool {
+    let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_absolute()) else { return false };
+    let path = home.join(".pi-estudio").join("agent").join("mcp.json");
+    let Some(v) = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else {
+        return false;
+    };
+    v["mcpServers"]["playwright"]["args"]
+        .as_array()
+        .map(|a| a.iter().any(|x| x.as_str() == Some("--isolated")))
+        .unwrap_or(false)
+}
+
+/// A config do Playwright para a sessão, ou o motivo (dito no painel) de o navegador não aparecer.
+fn playwright_for_session(config: Option<&std::path::Path>) -> (Option<PathBuf>, Option<String>) {
+    if std::env::var_os("PLAYWRIGHT_MCP_CONFIG").is_some() {
+        return (None, Some("O navegador do Playwright não aparece aqui: PLAYWRIGHT_MCP_CONFIG já está definida no seu ambiente.".into()));
+    }
+    if !playwright_isolated() {
+        return (
+            None,
+            Some("O navegador do Playwright não aparece aqui: ele não roda com --isolated no mcp.json do estúdio.".into()),
+        );
+    }
+    match config {
+        Some(c) => (Some(c.to_path_buf()), None),
+        None => (None, Some("O navegador do Playwright não aparece aqui: não consegui gravar a configuração dele.".into())),
+    }
+}
+
 // ---------------------------------------------------------------- visualizador original (controle)
 
 fn viewer_url_allowed(u: &Url, port: u16) -> bool {
@@ -196,14 +227,8 @@ fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink, fragment: Option<Strin
     });
     // Trava na camada desta sessão: "voltar" ou Esc levariam à grade com as camadas de todos.
     let fontes = state.fontes.clone();
-    panel_native::on_source_changed(&wv, move |current| {
-        let frag = fontes.locked_fragment()?;
-        let u: Url = current.parse().ok()?;
-        if u.host_str() != Some("127.0.0.1") || u.query().is_some() || u.fragment() == Some(frag.as_str()) {
-            return None;
-        }
-        Some(format!("http://127.0.0.1:{}/#{frag}", u.port()?))
-    });
+    let lock_port = state.port.clone();
+    panel_native::on_source_changed(&wv, move |current| fontes.lock_redirect(&current, lock_port.load(Ordering::SeqCst)));
     apply_panel(app, &state.panel.lock().unwrap());
     Ok(())
 }
@@ -213,6 +238,7 @@ fn tracker(app: AppHandle) {
     let state = app.state::<AppState>();
     let fontes = state.fontes.clone();
     let Some(wake) = fontes.take_wake_rx() else { return };
+    fontes.start_pacer();
     loop {
         let _ = wake.recv_timeout(Duration::from_millis(1000));
         while wake.try_recv().is_ok() {}
@@ -313,15 +339,16 @@ fn pty_start(
     if let Some(old) = state.pty.lock().unwrap().take() {
         std::thread::spawn(move || drop(old));
     }
-    state.fontes.set_root(None);
+    state.fontes.set_root(None, generation, None);
     close_viewer(&app);
+    let (playwright, browser_note) = playwright_for_session(state.playwright_config.as_deref());
     let app_exit = app.clone();
     let session = pty::spawn(
         generation,
         &folder,
         cols,
         rows,
-        state.playwright_config.as_deref(),
+        playwright.as_deref(),
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
@@ -334,7 +361,7 @@ fn pty_start(
             let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", Exit { generation, code });
         },
     )?;
-    state.fontes.set_root(session.pid);
+    state.fontes.set_root(session.pid, generation, browser_note);
     *state.pty.lock().unwrap() = Some(session);
     let mut cfg = state.config.lock().unwrap();
     cfg.data.last_folder = Some(folder.clone());
@@ -420,11 +447,30 @@ fn panel_layout(
     Ok(())
 }
 
-/// Canal dos quadros ao vivo (um por interface).
-#[tauri::command]
-fn panel_subscribe(webview: Webview, state: State<AppState>, on_frame: Channel<InvokeResponseBody>) -> Result<(), String> {
+/// Quadros ao vivo: por memória compartilhada do WebView2 quando a interface e o runtime aceitam
+/// (devolve `true`), senão pelo `Channel`.
+#[tauri::command(async)]
+fn panel_subscribe(
+    webview: Webview,
+    state: State<'_, AppState>,
+    on_frame: Channel<InvokeResponseBody>,
+    shared_buffer: bool,
+) -> Result<bool, String> {
     ensure_ui(&webview)?;
+    if shared_buffer && panel_native::shared_buffer_supported(&webview) {
+        let ui = webview.clone();
+        state.fontes.subscribe_native(Box::new(move |header, data| panel_native::post_shared(&ui, header, data)));
+        return Ok(true);
+    }
     state.fontes.subscribe(on_frame);
+    Ok(false)
+}
+
+/// A interface desenhou o quadro: o próximo pode vir (um por vez, sem acumular).
+#[tauri::command(async)]
+fn panel_frame_done(webview: Webview, state: State<'_, AppState>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.fontes.frame_done();
     Ok(())
 }
 
@@ -436,8 +482,8 @@ fn panel_watch(webview: Webview, state: State<AppState>, source: Option<String>,
     Ok(())
 }
 
-#[tauri::command]
-fn panel_state(webview: Webview, state: State<AppState>) -> Result<Snapshot, String> {
+#[tauri::command(async)]
+fn panel_state(webview: Webview, state: State<'_, AppState>) -> Result<Snapshot, String> {
     ensure_ui(&webview)?;
     Ok(state.fontes.snapshot())
 }
@@ -450,16 +496,17 @@ fn panel_control(webview: Webview, app: AppHandle, source: Option<String>, reaso
     let state = app.state::<AppState>();
     let mode = match &source {
         Some(s) => {
-            let key = state.fontes.layer_key(s).ok_or("Essa camada não é mais desta sessão.")?;
+            let key = state.fontes.layer_key(s).ok_or("Essa tela não é mais desta sessão.")?;
             ControlMode::Layer { key, source: s.clone() }
         }
         None => ControlMode::Full,
     };
-    if !bgdesk::port_alive(bgdesk::read_port()) {
+    // Só com o host ligado: `workplace --print` ligaria o BgDesk.
+    if bgdesk::host_up().is_none() {
         return Err("O BgDesk está desligado.".into());
     }
     if state.opening_viewer.swap(true, Ordering::SeqCst) {
-        return Ok(());
+        return Err("O visualizador já está abrindo.".into());
     }
     let fragment = match &mode {
         ControlMode::Layer { key, .. } => Some(format!("/layer/{key}")),
@@ -470,7 +517,7 @@ fn panel_control(webview: Webview, app: AppHandle, source: Option<String>, reaso
         _ => "full".into(),
     };
     // A trava vale antes de a página carregar.
-    state.fontes.set_control(Some(Control { mode, reason, saw_user: false, opened: Instant::now() }));
+    let id = state.fontes.begin_control(mode, reason);
     let result = bgdesk::print_link().and_then(|link| {
         let (tx, rx) = std::sync::mpsc::channel();
         let app2 = app.clone();
@@ -481,16 +528,17 @@ fn panel_control(webview: Webview, app: AppHandle, source: Option<String>, reaso
         rx.recv().unwrap_or_else(|_| Err("Não consegui abrir o visualizador.".into()))
     });
     state.opening_viewer.store(false, Ordering::SeqCst);
-    if result.is_err() {
-        state.fontes.set_control(None);
+    // Se o controle mudou enquanto abria (sessão trocada, pedido dispensado), não fica órfão.
+    if !state.fontes.end_opening(id, result.is_ok()) && result.is_ok() {
+        close_viewer(&app);
     }
     result
 }
 
-#[tauri::command]
-fn panel_control_close(webview: Webview, app: AppHandle, state: State<AppState>) -> Result<(), String> {
+#[tauri::command(async)]
+fn panel_control_close(webview: Webview, app: AppHandle) -> Result<(), String> {
     ensure_ui(&webview)?;
-    state.fontes.set_control(None);
+    app.state::<AppState>().fontes.clear_control();
     close_viewer(&app);
     Ok(())
 }
@@ -568,6 +616,7 @@ pub fn run() {
             panel_subscribe,
             panel_watch,
             panel_state,
+            panel_frame_done,
             panel_control,
             panel_control_close,
             open_url

@@ -4,8 +4,9 @@
 
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_19, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    ICoreWebView2Environment12, ICoreWebView2_17, ICoreWebView2_19, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, SourceChangedEventHandler};
 use windows::core::Interface;
@@ -65,6 +66,37 @@ pub fn on_source_changed(wv: &Webview, redirect: impl Fn(String) -> Option<Strin
         }));
         let mut token = 0i64;
         let _ = core.add_SourceChanged(&handler, &mut token);
+    });
+}
+
+/// O runtime do WebView2 tem memória compartilhada com a página (SharedBuffer, desde 1.0.1661)?
+pub fn shared_buffer_supported(wv: &Webview) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = wv.with_webview(move |pw| unsafe {
+        let ok = pw.environment().cast::<ICoreWebView2Environment12>().is_ok()
+            && pw.controller().CoreWebView2().ok().map(|c| c.cast::<ICoreWebView2_17>().is_ok()).unwrap_or(false);
+        let _ = tx.send(ok);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)
+}
+
+/// Entrega bytes à página por memória compartilhada (sem passar pela busca HTTP do IPC, cuja
+/// memória no WebView2 crescia a cada entrega). A página recebe `sharedbufferreceived`, copia e
+/// libera. As entregas chegam na ordem em que foram feitas (uma fila só, na thread principal).
+pub fn post_shared(wv: &Webview, header_json: String, data: std::sync::Arc<Vec<u8>>) {
+    let _ = wv.with_webview(move |pw| unsafe {
+        let Ok(env) = pw.environment().cast::<ICoreWebView2Environment12>() else { return };
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let Ok(core17) = core.cast::<ICoreWebView2_17>() else { return };
+        let Ok(buf) = env.CreateSharedBuffer(data.len() as u64) else { return };
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        if buf.Buffer(&mut ptr).is_ok() && !ptr.is_null() {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
+            let json = windows::core::HSTRING::from(header_json);
+            let _ = core17.PostSharedBufferToScript(&buf, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, &json);
+        }
+        // A página tem o seu mapeamento; o nosso lado fecha já.
+        let _ = buf.Close();
     });
 }
 
