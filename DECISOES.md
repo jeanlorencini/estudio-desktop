@@ -41,6 +41,19 @@ Escolhas técnicas do Estúdio Desktop, com o motivo de cada uma. As decisões d
 - **Painel escondido:** o WebView2 recebe `MemoryUsageTargetLevel = Low` e volta ao normal quando o painel reaparece.
 - **Largura e visibilidade do painel** ficam em `%APPDATA%\br.estudio.desktop\config.json`, junto com a última pasta, sem token. Clique duplo no divisor volta à largura padrão (560 px).
 
+## Painel da sessão (tarefa do painel, em andamento)
+
+A análise, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.md). Decisões técnicas já fechadas (as de produto aguardam as perguntas 1 a 3 de lá):
+
+- **A camada desta sessão é achada pela chave, nunca pelo nome.** O BgDesk dá a toda sessão do estúdio o nome "pi" (o `clientInfo.name`), e às vezes nome nenhum (camada criada por `ask_user`). A chave `agent-xxxxxxxx` é aleatória, gerada por cada processo `bgdesk.exe mcp`, e só existe na memória dele e no BgDesk.
+- **Como o app descobre a chave:** percorre a árvore de processos a partir do `cmd.exe` da sessão, acha os `bgdesk.exe` descendentes (o do pi e os dos subagentes) e lê, só para leitura, a memória privada de cada um procurando `agent-` + 8 hexadecimais em UTF-16. Fica com as chaves que também estão em `/api/state`. Medido com duas sessões reais: uma chave por processo, sempre batendo com uma camada viva, em 39–53 ms por processo. A leitura é feita uma vez por processo, com cache por PID e hora de criação. Não existe outro caminho determinístico sem mudar o BgDesk: `/api/state` não traz PID, e o pipe do agente não é exposto. Um `bgdesk call` rodado pelo agente via bash também é descendente, mas não tem chave `agent-`: usa a camada `main` e é ignorado. Se o formato da chave mudar numa versão futura do BgDesk, nada é achado, e o painel diz isso e oferece o visualizador completo, em vez de adivinhar.
+- **Camadas de subagentes contam como desta sessão:** cada subagente é um pi filho, com o seu próprio `bgdesk.exe mcp`, e portanto a sua própria camada.
+- **A camada `main` (da CLI) nunca é desta sessão.** Ela não tem dono e fica viva até `bgdesk down`. É a "Agent 2" das capturas.
+- **BgDesk ao vivo sem a webview:** o Rust se conecta ao `/ws` como cliente nativo, com o cookie e o `Origin` da própria porta, e pede `watch` só da nossa chave, no modo `focus`. O `/ws` manda um quadro só quando ele muda e traz a lista de camadas a cada segundo (estado, `doing`, `last`, `help`). O token continua só na memória do Rust.
+- **Playwright ao vivo, se a pergunta 3 for respondida com sim:** `Page.startScreencast` por um segundo cliente CDP no Rust. A porta vem do `DevToolsActivePort`, na pasta de perfil que aparece na linha de comando do Chrome descendente da sessão. A prova de conceito com o 0.0.86 está em docs/PAINEL.md. O app só define `PLAYWRIGHT_MCP_CONFIG` se a variável ainda não existir no ambiente.
+- **Playwright só para assistir:** nenhum clique ou tecla do Jean vai para o navegador do agente. Uma ação humana ali mudaria a página entre um snapshot e a ação seguinte do agente, e as referências do snapshot deixariam de valer.
+- **O BgDesk instalado (1.0.0, `e2773e7`) foi conferido contra o repositório baixado:** os arquivos da página são idênticos, e as rotas e operações usadas estão na DLL.
+
 ## Pasta do projeto
 
 - Ao abrir, o app usa a última pasta, se ela ainda existir. Se não, mostra a tela "Escolha a pasta do projeto". Para trocar de pasta, clique no caminho na barra. O app pede confirmação antes de encerrar a sessão atual. O seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor…".
