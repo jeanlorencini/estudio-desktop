@@ -117,7 +117,7 @@ O painel mostra **a tela que o agente desta sessão está usando agora**: o nave
 
 ## Abas de projeto
 
-A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Estas são as escolhas técnicas com resposta certa. As de produto estão na seção 6 de lá, aguardando resposta, e a implementação vem depois.
+A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). As respostas do Jean às perguntas de produto estão nas decisões 9 a 12, no fim. Os resultados dos testes estão no [RELATORIO.md](RELATORIO.md).
 
 ### Estado da sessão de cada aba
 
@@ -132,7 +132,7 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
   - confere se o `pid` do relatório é o pi da árvore da aba;
   - **guarda só o id da sessão**, validado como UUID. O `argv` do relatório nunca é executado.
   - O pi apaga o token do próprio ambiente ao ler (`takeProgramResumeToken`), então os comandos que o agente roda não o veem e não conseguem forjar o relatório.
-  - O uso do id depende da pergunta 4.
+  - Uso do id (decisão de produto 12): aba solta, restaurada ou que caiu volta com `estudio.cmd --session <id>`. O id fica no `config.json`, junto com a pasta da aba.
 - **"Ocupada"** tem cinco condições:
   1. o pi está em `working` ou `blocked`;
   2. o estúdio está abrindo, antes do primeiro relatório;
@@ -141,6 +141,7 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
   5. há um processo fora do conjunto conhecido na árvore.
   - Detalhes e motivos em docs/ABAS.md, seção 4.
   - O texto não enviado é rastreado pelo que a aba manda para a PTY. Enter, Ctrl+C e a passagem a `working` zeram a marca. A regra é conservadora de propósito: um erro só adia a soltura.
+  - Tudo o que começa com ESC é ignorado nessa conta, menos a colagem. As respostas do terminal às consultas do pi (cor de fundo por OSC 11, atributos do terminal) passam pelo mesmo `onData` que o teclado. No primeiro teste, elas marcaram as abas como "texto não enviado" sem ninguém digitar. As setas e o Alt+tecla também começam com ESC e não são texto.
 
 ### Soltar a aba (copiado do OhMyGame)
 
@@ -150,7 +151,11 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
 - **Ao soltar, o terminal da aba é descartado.** Uma aba viva custa cerca de 1,3 MB de JS e 0,13 MB de linhas com o pi (que usa a tela alternativa). Com o histórico normal cheio, seriam até 14,5 MB a 140 colunas.
   - Manter o terminal não serviria para nada: ao reabrir, o pi entra na tela alternativa e redesenha tudo.
   - Os quadros guardados no Rust e o estado do painel da aba também saem.
-- **Só a aba ativa tem o renderizador WebGL.** Ao sair de uma aba, o addon é descartado; ao voltar, é carregado de novo, e o atlas se refaz sob demanda. Assim o número de contextos WebGL e de atlas de glifos (até ~32 MB cada) não cresce com as abas. Um terminal escondido continua recebendo a saída; o xterm só deixa de desenhar.
+- **Cada aba viva tem o seu renderizador WebGL, criado uma vez.** O primeiro desenho dava WebGL só à aba ativa, descartando e recriando o addon a cada troca. Medido no exe de release, isso vazava: o Chromium não devolve na hora o contexto descartado. Em 10 trocas, o processo de GPU foi de 214 para 366 MB de commit e o renderer de 51 para 95 MB.
+  - Agora o contexto de cada aba vive enquanto ela vive. Medido: a GPU foi de 137 para 157 MB com o segundo contexto e ficou em 157 depois de 20 trocas.
+  - Ao soltar ou fechar uma aba, o contexto é devolvido na hora com `WEBGL_lose_context`, antes de descartar o terminal. Medido: depois de 5 ciclos de soltar e reabrir, a GPU baixou para 118 MB.
+  - Os contextos vivos são poucos, porque abas soltas não têm terminal: a ativa, as ocupadas e no máximo uma ociosa.
+  - Um terminal escondido continua recebendo a saída; o xterm só deixa de desenhar.
 
 ### Encerrar a árvore
 
@@ -163,16 +168,25 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
   - O teste vai ser repetido com o exe do app.
 - **Limite de quedas** (`extension-hosts.js`, 3 em 5 min).
   - Conta como queda: o estúdio terminar sem pedido do app com código diferente de 0, ou terminar antes do primeiro relatório do pi. O `/quit` e o Ctrl+D saem com 0 e não contam.
-  - Na terceira queda em 5 min, a aba deixa de reabrir sozinha (ao ser ativada ou restaurada), mostra o erro e oferece "Tentar de novo". O clique do Jean zera a contagem, como religar o plugin.
+  - **Uma queda reabre sozinha a mesma conversa** (`--session <id>`), 1 s depois, como o OhMyGame relança o host de extensões. Sem isso, o limite nunca dispararia: no primeiro desenho, nada relançava sozinho depois de uma queda.
+  - Na terceira queda em 5 min, a aba para, fica com o "×" vermelho e mostra o cartão "O estúdio desta aba caiu", com "Tentar de novo" e "Fechar a aba". O clique (ou Enter no terminal) zera a contagem, como religar o plugin.
+  - Antes da mensagem, o terminal sai da tela alternativa: o pi pode ter morrido dentro dela, e a mensagem saía cortada por cima da última tela dele.
 
 ### Painel, janela e ciclo
 
 - **Um ciclo e uma conexão para todas as abas.** A thread do painel faz uma foto dos processos por volta e calcula os descendentes de cada raiz. Há uma conexão `/ws` com o BgDesk, pedindo `watch` só da camada da aba ativa, e no máximo um screencast, o da fonte assistida.
   - As fontes das abas de fundo continuam sendo calculadas: é delas que vêm os sinais "teste visual" e "precisa de você" e a condição de "ocupada".
   - Os retratos vão para a interface com o id da aba.
+  - O visualizador do BgDesk (controle ou pedido de ajuda) é da aba ativa: trocar de aba o fecha. O pedido continua no painel daquela aba, com "Abrir o pedido".
+  - Uma tela que aparece numa aba de fundo fica anotada, e o painel abre quando a aba vier para a frente, como se o teste começasse agora. A trava "o usuário fechou o painel" vale por aba. Um pedido de ajuda de uma aba de fundo abre o visualizador quando ela vier para a frente.
 - **Janela minimizada:** o WebView2 informa `document.hidden`; medido, o `visibilitychange` dispara ao minimizar e ao restaurar. O `updateWatch()` já usa isso.
-- **Janela escondida:** `SW_HIDE` não muda o `visibilityState` (medido). O wry não mexe no `IsVisible` do controller. Então o Rust consulta `is_visible()` e `is_minimized()` da janela a cada volta e corta os quadros.
-- **Ciclo com a janela minimizada ou escondida: a cada 60 s**, e não a cada 1 s. É o que o renderer do OhMyGame faz: só atualiza ao ficar visível, e no máximo a cada 60 s. Ao restaurar, o `visibilitychange` acorda o ciclo na hora. A soltura e o estado do pi não dependem desse ciclo.
+- **Janela escondida:** `SW_HIDE` não muda o `visibilityState` (medido). O wry não mexe no `IsVisible` do controller.
+  - O `is_visible()` do Tauri também não serve: ele lê uma marca interna, que não muda quando a janela é escondida por fora. Medido: os quadros continuaram, 47 em 6 s.
+  - Então o Rust pergunta ao Windows, com `IsWindowVisible` e `IsIconic` no HWND da janela, e corta os quadros. Medido: 0 quadros com a janela escondida, e os quadros voltaram sozinhos ao mostrar.
+- **Ciclo com a janela minimizada ou escondida: a volta completa é a cada 60 s**, e não a cada 1 s. É o que o renderer do OhMyGame faz: só atualiza ao ficar visível, e no máximo a cada 60 s.
+  - A visibilidade é conferida a cada segundo, uma chamada ao Windows, e a volta completa roda na hora em que a janela reaparece. Sem isso, ao mostrar a janela escondida os quadros demoravam até 60 s para voltar, porque esconder não dispara o `visibilitychange`.
+  - Ao restaurar uma janela minimizada, o `visibilitychange` também acorda o ciclo (`panel_wake`).
+  - A soltura e o estado do pi não dependem desse ciclo.
 
 ### Abrir, lembrar e retomar
 
@@ -183,13 +197,22 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
   - A pasta de sessões é calculada como o pi faz (`--<caminho com / \ : trocados por ->--`), só para leitura.
   - O `lastFolder` atual vira o primeiro recente.
 - **Atalhos:** Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T e Ctrl+Shift+W, iguais aos do Windows Terminal. Conferi a tabela de atalhos do pi: o Ctrl+W e o Ctrl+T são dele; os quatro do WT estão livres.
+  - O atalho tratado no terminal não sobe até a janela. No teste, o mesmo `keydown` era tratado duas vezes, porque a aba ativa já era outra quando ele chegava à janela, e com duas abas uma troca desfazia a outra.
+
+### Fechar a aba e a janela (decisões de produto 9 e 10)
+
+- **Quem decide se pergunta é a interface**, que sabe quais abas estão ocupadas. Ao fechar a janela, o Rust segura o pedido e avisa a interface (`close-requested`).
+  - A interface responde na hora (`close_ack`): sem abas ocupadas, fecha direto; com abas ocupadas, mostra a lista com o motivo de cada uma.
+  - Se a interface não responder em 3 s, travada por exemplo, o Rust pergunta sozinho, com o aviso genérico de antes.
+- **Ao sair, o app encerra as árvores de todas as abas em paralelo** e espera no máximo ~3 s (`RunEvent::Exit`).
+- **As abas vão para o `config.json`** (pasta e id da conversa, na ordem, com a ativa) a cada mudança, e não só ao sair. Assim um crash do app também não perde as abas.
+- **Uma aba restaurada cuja pasta sumiu** volta com o "×" vermelho e o cartão "A pasta não existe mais", com "Fechar a aba".
 
 ## Pasta do projeto
 
-- Ao abrir, o app usa a última pasta, se ela ainda existir. Se não, mostra a tela "Escolha a pasta do projeto". Para trocar de pasta, clique no caminho na barra. O app pede confirmação antes de encerrar a sessão atual. O seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor…".
-- Quando o estúdio termina, o terminal mostra uma mensagem, e Enter reinicia na mesma pasta. Códigos NTSTATUS aparecem em hexadecimal.
-- **Fechar a janela com o estúdio rodando pede confirmação**, o mesmo cuidado da troca de pasta, porque mata o que o agente estiver fazendo.
-- A barra mostra o nome da pasta, com o caminho completo na dica. Se o estúdio não é encontrado, a tela inicial oferece **Tentar de novo**, já que a pasta não é o problema.
+- **Substituído pelas abas** (seção "Abas de projeto"). O que continua: o seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor de pasta…". O seletor abre na pasta do projeto mais recente.
+- Quando o estúdio termina normalmente, o terminal mostra uma mensagem, e Enter continua a conversa da aba. Códigos NTSTATUS aparecem em hexadecimal.
+- Se o estúdio não é encontrado, o cartão da aba mostra o erro e oferece **Tentar de novo**.
 - A janela abre com no máximo 92% da área útil do monitor principal, centralizada.
 
 ## Instalador
@@ -198,7 +221,7 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
 
 ## RAM
 
-- Medição com `scripts/medir-ram.ps1`: soma a árvore de processos e separa o app (exe, WebView2, OpenConsole) do estúdio (cmd e tudo abaixo dele). O script mostra três métricas: working set somado, working set privado e commit. O critério de 300 MB é o working set privado ou o commit (decisão de produto 1). Os números estão no RELATORIO.md.
+- Medição com `scripts/medir-ram.ps1` (`-ProcId` mede só uma instância, como a de teste ao lado do app instalado; o script também conta as abas com estúdio rodando): soma a árvore de processos e separa o app (exe, WebView2, OpenConsole) do estúdio (cmd e tudo abaixo dele). O script mostra três métricas: working set somado, working set privado e commit. O critério de 300 MB é o working set privado ou o commit (decisão de produto 1). Os números estão no RELATORIO.md.
 - **No uso normal há uma webview só.** O visualizador do BgDesk, que antes ficava sempre aberto, renderizando miniaturas de todas as camadas, só existe durante o controle. No uso longo, o renderer dele crescia: medido de 60 para 76 MB em 10 min, e o app instalado do Jean chegou a 374 MB de commit depois de horas.
 - **Quando o visualizador abre, as duas webviews dividem o mesmo ambiente WebView2:** um processo de navegador, uma GPU, um de rede e um de armazenamento; só os renderers são dois, porque a origem e o perfil (InPrivate) são diferentes. Juntar os renderers exigiria desligar o isolamento de sites e o InPrivate, piorando a segurança do token.
 - **Quadros do painel:** a escolha do canvas na CPU, da memória compartilhada e do limite de 8 quadros/s está em "Quadros e memória", com os números.
@@ -218,6 +241,13 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Es
 6. **Painel abre e fecha sozinho?** Abre sozinho quando começa um teste visual ou quando o agente pede ajuda, e nunca fecha sozinho. Se o usuário o fechar, só um pedido de ajuda o reabre, até a próxima sessão.
 7. **Controle da camada:** híbrido. A vista própria do app, em português, é só para assistir, tanto o BgDesk quanto o Playwright. "Assumir o controle" e o pedido de ajuda abrem o visualizador original direto na camada desta sessão, e ele fecha quando o usuário devolve.
 8. **Playwright ao vivo:** o app define `PLAYWRIGHT_MCP_CONFIG` nas sessões que ele abre, sem mudar o `mcp.json` nem o `.pi-estudio`.
+
+Das abas (TAREFA-ABAS.md). As decisões 1 a 3 da tarefa continuam valendo: ao abrir um projeto, a última conversa dele continua (`estudio.cmd -c`); vários projetos abertos em abas, todos rodando; aba parada sai da memória, como no OhMyGame.
+
+9. **Fechar uma aba ou a janela com algo em andamento:** pede confirmação só quando há algo em andamento (agente trabalhando, teste visual aberto, texto digitado e não enviado, servidor do projeto rodando), dizendo o motivo. Aba parada fecha direto e a conversa fica salva.
+10. **Reabrir o app:** todas as abas voltam, na mesma ordem. Só a ativa liga o estúdio; as outras voltam soltas e ligam ao serem abertas.
+11. **Limite de abas:** nenhum. A barra rola quando as abas não cabem.
+12. **Conversa exata:** uma aba solta, restaurada ou que caiu reabre a conversa exata com `estudio.cmd --session <id>`, usando o id que o pi informou (OSC 7577). **Isto substitui a decisão 1 da tarefa nesse caso.** O `-c` continua para abrir um projeto pelo seletor ou pelos recentes, e também quando a aba ainda não tem id (uma conversa nova, antes da primeira mensagem).
 
 ## Achados das revisões que ficaram de fora (e por quê)
 
