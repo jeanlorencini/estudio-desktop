@@ -25,8 +25,11 @@ fn main() {
         "pty_write",
         "pty_resize",
         "panel_layout",
-        "bgdesk_connect",
-        "bgdesk_status",
+        "panel_subscribe",
+        "panel_watch",
+        "panel_state",
+        "panel_control",
+        "panel_control_close",
         "open_url",
     ];
     tauri_build::try_build(

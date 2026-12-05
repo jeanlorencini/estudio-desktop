@@ -46,6 +46,13 @@ pub struct ViewerLink {
     pub port: u16,
 }
 
+impl ViewerLink {
+    /// O token do link (vai só no cookie do `/ws`, em memória).
+    pub fn token(&self) -> Option<&str> {
+        self.url.split_once("?t=").map(|(_, t)| t).filter(|t| !t.is_empty())
+    }
+}
+
 impl std::fmt::Debug for ViewerLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ViewerLink {{ port: {}, url: <oculto> }}", self.port)
@@ -116,5 +123,6 @@ mod tests {
         assert!(parse_link("http://127.0.0.1:47631/x?t=abc").is_none());
         assert!(parse_link("http://127.0.0.1:47631/?t=a b").is_none());
         assert!(!format!("{l:?}").contains("abc_DEF"));
+        assert_eq!(l.token(), Some("abc_DEF-1"));
     }
 }

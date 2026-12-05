@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ui",
-  "description": "Só a interface local (webview 'ui') fala com o processo. O painel do BgDesk (página remota) não tem nenhuma permissão.",
+  "description": "Só a interface local (webview 'ui') fala com o processo. O visualizador do BgDesk (página remota) não tem nenhuma permissão.",
   "webviews": [
     "ui"
   ],
@@ -15,8 +15,11 @@
     "allow-pty-write",
     "allow-pty-resize",
     "allow-panel-layout",
-    "allow-bgdesk-connect",
-    "allow-bgdesk-status",
+    "allow-panel-subscribe",
+    "allow-panel-watch",
+    "allow-panel-state",
+    "allow-panel-control",
+    "allow-panel-control-close",
     "allow-open-url"
   ]
 }
