@@ -36,6 +36,11 @@ impl ConfigStore {
         Self { path, data }
     }
 
+    /// Pasta das preferências (onde também fica a config do Playwright).
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.path.as_ref().and_then(|p| p.parent()).map(PathBuf::from)
+    }
+
     pub fn save(&self) {
         let Some(path) = &self.path else { return };
         if let Some(dir) = path.parent() {

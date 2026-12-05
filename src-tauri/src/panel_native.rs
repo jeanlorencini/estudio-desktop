@@ -7,7 +7,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_19, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
 };
-use webview2_com::AcceleratorKeyPressedEventHandler;
+use webview2_com::{AcceleratorKeyPressedEventHandler, SourceChangedEventHandler};
 use windows::core::Interface;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 
@@ -44,6 +44,27 @@ pub fn install_toggle_shortcut(wv: &Webview, on_toggle: impl Fn() + Send + Sync 
         unsafe {
             let _ = controller.add_AcceleratorKeyPressed(&handler, &mut token);
         }
+    });
+}
+
+/// A cada troca de endereço (inclusive só da âncora, como o "voltar" do visualizador),
+/// `redirect` recebe o endereço novo e pode devolver outro para onde navegar.
+pub fn on_source_changed(wv: &Webview, redirect: impl Fn(String) -> Option<String> + Send + Sync + 'static) {
+    let _ = wv.with_webview(move |pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+            let Some(sender) = sender else { return Ok(()) };
+            let mut raw = windows::core::PWSTR::null();
+            sender.Source(&mut raw)?;
+            let source = webview2_com::CoTaskMemPWSTR::from(raw).to_string();
+            if let Some(target) = redirect(source) {
+                let target = windows::core::HSTRING::from(target);
+                let _ = sender.Navigate(&target);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = core.add_SourceChanged(&handler, &mut token);
     });
 }
 

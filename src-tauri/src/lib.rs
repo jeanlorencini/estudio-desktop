@@ -1,13 +1,17 @@
 mod bgdesk;
 mod config;
+mod fontes;
 mod panel_native;
+mod procs;
 mod pty;
 
 use config::ConfigStore;
+use fontes::{Control, ControlMode, Fontes, Snapshot, Watch};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
@@ -18,16 +22,18 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const UI: &str = "ui";
+/// Visualizador original do BgDesk: só existe enquanto o Jean assume o controle ou responde a um pedido.
 const PANEL: &str = "bgdesk";
 const BG: tauri::window::Color = tauri::window::Color(0x11, 0x11, 0x1b, 0xff);
+/// Perfil de teste: preferências e WebView2 numa pasta à parte (nunca os do app instalado).
+const PROFILE_ENV: &str = "ESTUDIO_DESKTOP_PERFIL";
 
 // ---------------------------------------------------------------- estado
 
 #[derive(Default)]
 struct Panel {
-    live: bool,
-    connecting: bool,
     want_visible: bool,
+    /// Retângulo do espaço do visualizador (abaixo da barra de controle), em pixels lógicos.
     bounds: Option<(f64, f64, f64, f64)>,
 }
 
@@ -35,13 +41,16 @@ struct AppState {
     config: Mutex<ConfigStore>,
     pty: Mutex<Option<pty::PtySession>>,
     panel: Mutex<Panel>,
-    /// Porta do visualizador; usada também pelo filtro de navegação da webview do painel.
+    /// Porta do visualizador; usada também pelo filtro de navegação da webview do visualizador.
     port: Arc<AtomicU16>,
     refocus_on_load: Arc<AtomicBool>,
-    /// Último estado do painel, para a interface ler ao abrir (eventos anteriores se perdem).
-    status: Mutex<Status>,
+    fontes: Arc<Fontes>,
+    playwright_config: Option<PathBuf>,
+    /// Pasta do WebView2 quando há perfil de teste (as duas webviews precisam da mesma).
+    webview_dir: Option<PathBuf>,
     picking: AtomicBool,
     closing: AtomicBool,
+    opening_viewer: AtomicBool,
 }
 
 /// Segunda barreira (a primeira é o ACL do app): só a interface local chama os comandos.
@@ -53,24 +62,8 @@ fn ensure_ui(webview: &Webview) -> Result<(), String> {
     }
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Status {
-    /// checking | starting | live | offline | error
-    state: &'static str,
-    detail: Option<String>,
-}
-
-fn emit_status(app: &AppHandle, state: &'static str, detail: Option<String>) {
-    let status = Status { state, detail };
-    if let Some(s) = app.try_state::<AppState>() {
-        *s.status.lock().unwrap() = status.clone();
-    }
-    let _ = app.emit_to(EventTarget::webview(UI), "bgdesk-status", status);
-}
-
 /// Põe o teclado no terminal, mas só se a janela já estiver em primeiro plano:
-/// nunca puxa o foco de outro programa (por exemplo, quando um agente liga o BgDesk).
+/// nunca puxa o foco de outro programa (por exemplo, quando o painel abre sozinho).
 fn focus_ui(app: &AppHandle) {
     let focused = app.get_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
     if focused {
@@ -100,7 +93,22 @@ fn session_running(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-// ---------------------------------------------------------------- painel BgDesk
+fn profile_dir() -> Option<PathBuf> {
+    std::env::var_os(PROFILE_ENV).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// Config do Playwright MCP que só acrescenta a porta de depuração (lida por PLAYWRIGHT_MCP_CONFIG).
+fn write_playwright_config(dir: &std::path::Path) -> Option<PathBuf> {
+    let path = dir.join("playwright-mcp.json");
+    let body = serde_json::json!({ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }).to_string();
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
+        std::fs::create_dir_all(dir).ok()?;
+        std::fs::write(&path, body).ok()?;
+    }
+    Some(path)
+}
+
+// ---------------------------------------------------------------- visualizador original (controle)
 
 fn viewer_url_allowed(u: &Url, port: u16) -> bool {
     u.scheme() == "http" && u.host_str() == Some("127.0.0.1") && u.port() == Some(port)
@@ -109,7 +117,7 @@ fn viewer_url_allowed(u: &Url, port: u16) -> bool {
 fn apply_panel(app: &AppHandle, panel: &Panel) {
     let Some(wv) = app.get_webview(PANEL) else { return };
     match panel.bounds {
-        Some((x, y, w, h)) if panel.live && panel.want_visible && w >= 1.0 && h >= 1.0 => {
+        Some((x, y, w, h)) if panel.want_visible && w >= 1.0 && h >= 1.0 => {
             let _ = wv.set_bounds(Rect {
                 position: LogicalPosition::new(x, y).into(),
                 size: LogicalSize::new(w, h).into(),
@@ -122,23 +130,28 @@ fn apply_panel(app: &AppHandle, panel: &Panel) {
     }
 }
 
-/// Fecha a webview do painel (BgDesk desligado): libera o processo de renderização.
+/// Fecha o visualizador: libera o processo de renderização. Ao sair, a página devolve o controle.
 fn close_viewer(app: &AppHandle) {
     if let Some(wv) = app.get_webview(PANEL) {
         let _ = wv.close();
     }
+    focus_ui(app);
 }
 
-/// Abre (ou reabre) o visualizador na webview do painel. O link com token só passa por aqui.
-fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink) -> Result<(), String> {
+/// Abre o visualizador original, travado na camada (`fragment`) ou com todas as camadas.
+/// O link com token só passa por aqui e vai direto para a webview.
+fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink, fragment: Option<String>) -> Result<(), String> {
     let state = app.state::<AppState>();
     state.port.store(link.port, Ordering::SeqCst);
-    let url: Url = link.url.parse().map_err(|_| "Link do BgDesk inválido.".to_string())?;
+    let mut url: Url = link.url.parse().map_err(|_| "Link do BgDesk inválido.".to_string())?;
     drop(link);
+    // O redirecionamento de /?t= para / mantém a âncora: a página já abre na camada.
+    url.set_fragment(fragment.as_deref());
     state.refocus_on_load.store(true, Ordering::SeqCst);
 
     if let Some(wv) = app.get_webview(PANEL) {
         wv.navigate(url).map_err(|_| "Não consegui abrir o visualizador.".to_string())?;
+        apply_panel(app, &state.panel.lock().unwrap());
         return Ok(());
     }
 
@@ -147,7 +160,7 @@ fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink) -> Result<(), String> 
     let load_port = state.port.clone();
     let refocus = state.refocus_on_load.clone();
     let app_for_load = app.clone();
-    let builder = WebviewBuilder::new(PANEL, WebviewUrl::External(url))
+    let mut builder = WebviewBuilder::new(PANEL, WebviewUrl::External(url))
         // InPrivate: cookie da sessão e histórico (com o link) não vão para o disco.
         .incognito(true)
         .focused(false)
@@ -158,113 +171,59 @@ fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink) -> Result<(), String> 
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, _: DownloadEvent<'_>| false)
         .on_page_load(move |wv, payload| {
-            // Defesa extra: se a página saiu do visualizador, o painel é fechado.
+            // Defesa extra: se a página saiu do visualizador, ele é fechado.
             if !viewer_url_allowed(payload.url(), load_port.load(Ordering::SeqCst)) {
                 let _ = wv.close();
-                emit_status(&app_for_load, "error", Some("O painel saiu do visualizador do BgDesk.".into()));
                 return;
             }
             if payload.event() == PageLoadEvent::Finished && refocus.swap(false, Ordering::SeqCst) {
-                // Carregar o painel não pode tirar o teclado do terminal.
+                // Abrir o visualizador (até sozinho, num pedido de ajuda) não tira o teclado do terminal.
                 focus_ui(&app_for_load);
             }
         });
+    if let Some(dir) = &state.webview_dir {
+        builder = builder.data_directory(dir.clone());
+    }
     // Nasce escondido e fora de vista; apply_panel posiciona e mostra.
     let wv = window
         .add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(1.0, 1.0))
-        .map_err(|_| "Não consegui criar o painel do visualizador.".to_string())?;
+        .map_err(|_| "Não consegui abrir o visualizador do BgDesk.".to_string())?;
     let _ = wv.hide();
     let app_toggle = app.clone();
     panel_native::install_toggle_shortcut(&wv, move || {
         // Ctrl+Shift+B com o foco no visualizador: a interface alterna e devolve o teclado ao terminal.
         let _ = app_toggle.emit_to(EventTarget::webview(UI), "toggle-panel", ());
     });
+    // Trava na camada desta sessão: "voltar" ou Esc levariam à grade com as camadas de todos.
+    let fontes = state.fontes.clone();
+    panel_native::on_source_changed(&wv, move |current| {
+        let frag = fontes.locked_fragment()?;
+        let u: Url = current.parse().ok()?;
+        if u.host_str() != Some("127.0.0.1") || u.query().is_some() || u.fragment() == Some(frag.as_str()) {
+            return None;
+        }
+        Some(format!("http://127.0.0.1:{}/#{frag}", u.port()?))
+    });
+    apply_panel(app, &state.panel.lock().unwrap());
     Ok(())
 }
 
-/// Obtém o link (ligando o host se preciso) e carrega o painel. Roda fora da thread principal.
-fn connect(app: AppHandle) {
+/// Ciclo do painel: a cada segundo (ou quando algo muda) olha a sessão e avisa a interface.
+fn tracker(app: AppHandle) {
     let state = app.state::<AppState>();
-    {
-        let mut p = state.panel.lock().unwrap();
-        if p.connecting {
-            return;
-        }
-        p.connecting = true;
-    }
-    let alive = bgdesk::port_alive(bgdesk::read_port());
-    emit_status(&app, if alive { "checking" } else { "starting" }, None);
-
-    let result = bgdesk::print_link().and_then(|link| {
-        // Só navega quando o servidor já responde.
-        let mut up = false;
-        for _ in 0..40 {
-            if bgdesk::port_alive(link.port) {
-                up = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        if !up {
-            return Err("O visualizador do BgDesk não respondeu.".into());
-        }
-        open_viewer(&app, link)
-    });
-
-    let mut p = state.panel.lock().unwrap();
-    p.connecting = false;
-    match result {
-        Ok(()) => {
-            p.live = true;
-            apply_panel(&app, &p);
-            drop(p);
-            emit_status(&app, "live", None);
-        }
-        Err(msg) => {
-            p.live = false;
-            drop(p);
-            close_viewer(&app);
-            emit_status(&app, "error", Some(msg));
-        }
-    }
-}
-
-/// Vigia o host do BgDesk a cada 2 s.
-/// - Duas falhas seguidas com o painel ao vivo: mostra "desligado" e fecha a webview.
-/// - Reconecta sozinho só quando a porta passa de morta para viva (ou na abertura), nunca em laço
-///   depois de um erro: aí espera o botão.
-fn monitor(app: AppHandle) {
-    let mut prev_alive = false;
-    let mut failures = 0u32;
-    let mut first = true;
+    let fontes = state.fontes.clone();
+    let Some(wake) = fontes.take_wake_rx() else { return };
     loop {
-        let state = app.state::<AppState>();
-        let port = if state.panel.lock().unwrap().live {
-            state.port.load(Ordering::SeqCst)
-        } else {
-            bgdesk::read_port()
-        };
-        let alive = bgdesk::port_alive(port);
-        failures = if alive { 0 } else { failures + 1 };
-        let mut p = state.panel.lock().unwrap();
-        if p.live && failures >= 2 {
-            p.live = false;
-            drop(p);
+        let _ = wake.recv_timeout(Duration::from_millis(1000));
+        while wake.try_recv().is_ok() {}
+        let viewer_open = app.get_webview(PANEL).is_some();
+        let (snap, close) = fontes.tick(viewer_open);
+        if close {
             close_viewer(&app);
-            emit_status(&app, "offline", None);
-        } else if !p.live && !p.connecting && alive && (!prev_alive || first) {
-            drop(p);
-            let a = app.clone();
-            std::thread::spawn(move || connect(a));
-        } else if first && !alive {
-            drop(p);
-            emit_status(&app, "offline", None);
         }
-        if alive || failures >= 2 {
-            prev_alive = alive;
+        if let Some(snap) = snap {
+            let _ = app.emit_to(EventTarget::webview(UI), "panel-sources", snap);
         }
-        first = false;
-        std::thread::sleep(Duration::from_secs(2));
     }
 }
 
@@ -283,12 +242,6 @@ fn init(webview: Webview, state: State<AppState>) -> Result<InitInfo, String> {
     let cfg = state.config.lock().unwrap().data.clone();
     let folder_ok = cfg.last_folder.as_deref().map(|f| std::path::Path::new(f).is_dir()).unwrap_or(false);
     Ok(InitInfo { config: cfg, folder_ok })
-}
-
-#[tauri::command]
-fn bgdesk_status(webview: Webview, state: State<AppState>) -> Result<Status, String> {
-    ensure_ui(&webview)?;
-    Ok(state.status.lock().unwrap().clone())
 }
 
 /// Libera a trava do seletor de pasta mesmo se o diálogo falhar.
@@ -360,12 +313,15 @@ fn pty_start(
     if let Some(old) = state.pty.lock().unwrap().take() {
         std::thread::spawn(move || drop(old));
     }
+    state.fontes.set_root(None);
+    close_viewer(&app);
     let app_exit = app.clone();
     let session = pty::spawn(
         generation,
         &folder,
         cols,
         rows,
+        state.playwright_config.as_deref(),
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
@@ -378,6 +334,7 @@ fn pty_start(
             let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", Exit { generation, code });
         },
     )?;
+    state.fontes.set_root(session.pid);
     *state.pty.lock().unwrap() = Some(session);
     let mut cfg = state.config.lock().unwrap();
     cfg.data.last_folder = Some(folder.clone());
@@ -463,10 +420,78 @@ fn panel_layout(
     Ok(())
 }
 
+/// Canal dos quadros ao vivo (um por interface).
 #[tauri::command]
-fn bgdesk_connect(webview: Webview, app: AppHandle) -> Result<(), String> {
+fn panel_subscribe(webview: Webview, state: State<AppState>, on_frame: Channel<InvokeResponseBody>) -> Result<(), String> {
     ensure_ui(&webview)?;
-    std::thread::spawn(move || connect(app));
+    state.fontes.subscribe(on_frame);
+    Ok(())
+}
+
+/// O que a interface está assistindo (nada com o painel escondido ou com o visualizador aberto).
+#[tauri::command]
+fn panel_watch(webview: Webview, state: State<AppState>, source: Option<String>, width: u32, height: u32) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.fontes.set_watch(source.map(|source| Watch { source, width, height }));
+    Ok(())
+}
+
+#[tauri::command]
+fn panel_state(webview: Webview, state: State<AppState>) -> Result<Snapshot, String> {
+    ensure_ui(&webview)?;
+    Ok(state.fontes.snapshot())
+}
+
+/// Abre o visualizador original: numa camada desta sessão (assumir o controle ou responder a um
+/// pedido de ajuda) ou, sem fonte, com todas as camadas.
+#[tauri::command(async)]
+fn panel_control(webview: Webview, app: AppHandle, source: Option<String>, reason: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let state = app.state::<AppState>();
+    let mode = match &source {
+        Some(s) => {
+            let key = state.fontes.layer_key(s).ok_or("Essa camada não é mais desta sessão.")?;
+            ControlMode::Layer { key, source: s.clone() }
+        }
+        None => ControlMode::Full,
+    };
+    if !bgdesk::port_alive(bgdesk::read_port()) {
+        return Err("O BgDesk está desligado.".into());
+    }
+    if state.opening_viewer.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let fragment = match &mode {
+        ControlMode::Layer { key, .. } => Some(format!("/layer/{key}")),
+        ControlMode::Full => None,
+    };
+    let reason = match reason.as_str() {
+        "help" | "control" => reason,
+        _ => "full".into(),
+    };
+    // A trava vale antes de a página carregar.
+    state.fontes.set_control(Some(Control { mode, reason, saw_user: false, opened: Instant::now() }));
+    let result = bgdesk::print_link().and_then(|link| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let app2 = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(open_viewer(&app2, link, fragment));
+        })
+        .map_err(|_| "Não consegui abrir o visualizador.".to_string())?;
+        rx.recv().unwrap_or_else(|_| Err("Não consegui abrir o visualizador.".into()))
+    });
+    state.opening_viewer.store(false, Ordering::SeqCst);
+    if result.is_err() {
+        state.fontes.set_control(None);
+    }
+    result
+}
+
+#[tauri::command]
+fn panel_control_close(webview: Webview, app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.fontes.set_control(None);
+    close_viewer(&app);
     Ok(())
 }
 
@@ -540,21 +565,31 @@ pub fn run() {
             pty_write,
             pty_resize,
             panel_layout,
-            bgdesk_connect,
-            bgdesk_status,
+            panel_subscribe,
+            panel_watch,
+            panel_state,
+            panel_control,
+            panel_control_close,
             open_url
         ])
         .setup(|app| {
-            let store = ConfigStore::load(app.path().app_config_dir().ok());
+            let profile = profile_dir();
+            let config_dir = profile.clone().or_else(|| app.path().app_config_dir().ok());
+            let store = ConfigStore::load(config_dir);
+            let playwright_config = store.dir().and_then(|d| write_playwright_config(&d));
+            let webview_dir = profile.map(|p| p.join("WebView2"));
             app.manage(AppState {
                 config: Mutex::new(store),
                 pty: Mutex::new(None),
                 panel: Mutex::new(Panel::default()),
                 port: Arc::new(AtomicU16::new(bgdesk::read_port())),
                 refocus_on_load: Arc::new(AtomicBool::new(false)),
-                status: Mutex::new(Status { state: "checking", detail: None }),
+                fontes: Arc::new(Fontes::new()),
+                playwright_config,
+                webview_dir: webview_dir.clone(),
                 picking: AtomicBool::new(false),
                 closing: AtomicBool::new(false),
+                opening_viewer: AtomicBool::new(false),
             });
 
             // Cabe no monitor (telas pequenas): no máximo 92% da área útil, centralizada.
@@ -572,16 +607,16 @@ pub fn run() {
                 .background_color(BG)
                 .build()?;
             let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
-            window.add_child(
-                WebviewBuilder::new(UI, WebviewUrl::App("index.html".into()))
-                    .background_color(BG)
-                    .browser_accelerator_keys(false)
-                    .on_navigation(ui_url_allowed)
-                    .on_new_window(|_, _| NewWindowResponse::Deny)
-                    .auto_resize(),
-                LogicalPosition::new(0.0, 0.0),
-                size,
-            )?;
+            let mut ui = WebviewBuilder::new(UI, WebviewUrl::App("index.html".into()))
+                .background_color(BG)
+                .browser_accelerator_keys(false)
+                .on_navigation(ui_url_allowed)
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .auto_resize();
+            if let Some(dir) = webview_dir {
+                ui = ui.data_directory(dir);
+            }
+            window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
 
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
@@ -594,7 +629,7 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
-            std::thread::Builder::new().name("bgdesk-monitor".into()).spawn(move || monitor(handle))?;
+            std::thread::Builder::new().name("painel".into()).spawn(move || tracker(handle))?;
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -13,10 +13,10 @@
         <span id="folder-name">Escolher pasta…</span>
       </button>
       <span class="spacer"></span>
-      <span id="bg-status" class="status" data-state="checking" role="status" aria-live="polite">
-        <i class="dot"></i><span id="bg-status-text">BgDesk: conectando…</span>
+      <span id="src-status" class="status" data-state="none" role="status" aria-live="polite">
+        <i class="dot"></i><span id="src-status-text">Nada visual agora</span>
       </span>
-      <button id="panel-btn" class="bar-btn" aria-pressed="true" title="Mostrar ou esconder o painel do BgDesk (Ctrl+Shift+B)">
+      <button id="panel-btn" class="bar-btn" aria-pressed="true" title="Mostrar ou esconder o painel com a tela que o agente está testando (Ctrl+Shift+B)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
         <span>Painel</span><kbd>Ctrl+Shift+B</kbd>
       </button>
@@ -40,17 +40,58 @@
 
       <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Largura do painel" tabindex="-1"></div>
 
-      <aside id="panel">
-        <div id="panel-slot">
-          <div id="panel-msg" class="card">
-            <h2 id="panel-title">BgDesk</h2>
-            <p id="panel-text">Verificando o visualizador…</p>
-            <button id="panel-action" class="primary" hidden>Ligar o BgDesk</button>
-            <div id="panel-spinner" class="spinner" hidden></div>
+      <aside id="panel" aria-label="Tela que o agente desta sessão está testando">
+        <div id="panel-live" hidden>
+          <div id="panel-head">
+            <div id="tabs" role="tablist" aria-label="Telas desta sessão" hidden></div>
+            <div class="src-row">
+              <svg id="src-icon" class="src-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-browser" /></svg>
+              <span id="src-title">Navegador</span>
+              <span id="src-badge" class="badge" data-kind="quiet">carregando</span>
+            </div>
+            <div id="src-detail" class="src-detail"></div>
+          </div>
+          <div id="stage">
+            <canvas id="frame" aria-label="Tela ao vivo"></canvas>
+            <div id="frame-wait"><div class="spinner"></div><span>Aguardando a imagem…</span></div>
+            <span id="frame-age" class="frame-age" hidden></span>
+          </div>
+          <div id="help-box" class="help" role="alert" hidden>
+            <strong>O agente pediu ajuda</strong>
+            <p id="help-text"></p>
+            <button id="help-open" class="primary">Abrir o pedido</button>
+          </div>
+          <div id="src-foot">
+            <span class="watch-only" id="watch-only">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z" /><circle cx="8" cy="8" r="2" /></svg>
+              Só para assistir
+            </span>
+            <button id="take-btn" class="secondary">Assumir o controle</button>
           </div>
         </div>
+        <div id="panel-empty">
+          <div class="card">
+            <h2>Nada visual agora</h2>
+            <p id="empty-text">Quando o agente abrir um navegador ou um app para testar, a tela aparece aqui.</p>
+            <p id="empty-note" class="note" hidden></p>
+            <button id="full-btn" class="link" hidden>Ver todas as camadas do BgDesk</button>
+          </div>
+        </div>
+        <div id="control" hidden>
+          <div id="control-bar">
+            <span id="control-text">Visualizador do BgDesk</span>
+            <button id="control-close" class="secondary small">Voltar ao painel</button>
+          </div>
+          <div id="viewer-slot"></div>
+        </div>
+        <p id="panel-error" class="panel-error" role="alert" hidden></p>
       </aside>
     </main>
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-browser" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M1.5 5.5h13M4 4h.01M6 4h.01" /></symbol>
+      <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" /><path d="M5.5 13.5h5M8 11v2.5" /></symbol>
+    </svg>
 
     <script type="module" src="/src/main.js"></script>
   </body>

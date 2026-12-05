@@ -16,6 +16,8 @@ const BATCH_MAX: usize = 256 * 1024;
 pub struct PtySession {
     pub generation: u64,
     pub alive: Arc<AtomicBool>,
+    /// PID do cmd.exe da sessão: a raiz da árvore que o painel acompanha.
+    pub pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
@@ -63,6 +65,7 @@ pub fn spawn(
     folder: &str,
     cols: u16,
     rows: u16,
+    playwright_config: Option<&std::path::Path>,
     mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
 ) -> Result<PtySession, String> {
@@ -82,6 +85,13 @@ pub fn spawn(
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
     cmd.env("PI_HYPERLINKS", "1");
     cmd.env("COLORTERM", "truecolor");
+    // O Playwright MCP lê esta config, que só acrescenta --remote-debugging-port=0 ao navegador
+    // (decisão de produto 3 do painel). Se a variável já existe, a do usuário prevalece.
+    if let Some(cfg) = playwright_config {
+        if std::env::var_os("PLAYWRIGHT_MCP_CONFIG").is_none() {
+            cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
+        }
+    }
 
     let mut child = pair
         .slave
@@ -89,6 +99,7 @@ pub fn spawn(
         .map_err(|e| format!("Não consegui iniciar o estúdio: {e}"))?;
     drop(pair.slave);
 
+    let pid = child.process_id();
     let killer = child.clone_killer();
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
@@ -140,5 +151,5 @@ pub fn spawn(
         })
         .map_err(|e| e.to_string())?;
 
-    Ok(PtySession { generation, alive, master: pair.master, writer, killer })
+    Ok(PtySession { generation, alive, pid, master: pair.master, writer, killer })
 }

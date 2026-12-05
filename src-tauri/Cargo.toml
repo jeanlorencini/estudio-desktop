@@ -21,7 +21,18 @@ serde_json = "1"
 url = "2"
 # Ganchos nativos do WebView2 no painel (mesmas versões usadas pelo wry).
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = [
+  "Win32_UI_Input_KeyboardAndMouse",
+  # Árvore de processos da sessão e chave da camada do BgDesk (só leitura).
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Memory",
+  "Win32_System_Threading",
+  "Wdk_System_Threading",
+] }
+# Clientes do /ws do BgDesk e do DevTools do navegador do Playwright (só 127.0.0.1, sem TLS).
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+base64 = "0.22"
 
 [profile.release]
 codegen-units = 1
