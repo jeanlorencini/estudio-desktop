@@ -115,6 +115,75 @@ O painel mostra **a tela que o agente desta sessão está usando agora**: o nave
 - **Perfil de teste:** com `ESTUDIO_DESKTOP_PERFIL` (caminho absoluto), as preferências e o perfil do WebView2 ficam nessa pasta. Assim o exe de release roda ao lado do app instalado, em uso, sem dividir o processo do WebView2 nem o `config.json` com ele.
 - **O BgDesk instalado (1.0.0, `e2773e7`) foi conferido contra o repositório baixado:** os arquivos da página são idênticos, e as rotas e operações usadas estão na DLL.
 
+## Abas de projeto
+
+A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). Estas são as escolhas técnicas com resposta certa. As de produto estão na seção 6 de lá, aguardando resposta, e a implementação vem depois.
+
+### Estado da sessão de cada aba
+
+- **O estado do agente vem do próprio pi, pelo OSC 7501** (Program Status, documentado no `docs/terminal-setup.md` do pi): `working`, `blocked`, `done`, `error` e `idle`.
+  - O app define `PI_PROGRAM_STATUS=1` nas sessões que abre, o mesmo tipo de ajuste documentado de `PI_HYPERLINKS=1`.
+  - Medido no pi 1.8.0: `idle` chega 0,7–0,9 s depois de abrir, e `working` chega 9 ms depois do Enter.
+  - **A leitura é feita no Rust, no fluxo da PTY** (thread `pty-send`), e não no xterm. Assim ela não depende de o terminal da aba existir, nem de ele estar visível ou ter sido descartado.
+  - Ler a tela ou a CPU do processo seria adivinhar.
+  - Os relatórios não têm autenticação. Um texto impresso pelo agente não consegue forjá-los, porque o pi tira os caracteres de controle (ESC incluído) da saída das ferramentas (`sanitizeBinaryOutput`). O risco que sobra é uma aba ser solta enquanto trabalha, e por isso as outras condições de "ocupada" continuam valendo sozinhas.
+- **O id da sessão vem do OSC 7577** (Program Resume): o app define `OSC7577_TOKEN` com 32 bytes aleatórios por sessão. O que o app faz com o relatório:
+  - confere o `mac` (`sha256(corpo + ":" + token)`, lido no código do pi);
+  - confere se o `pid` do relatório é o pi da árvore da aba;
+  - **guarda só o id da sessão**, validado como UUID. O `argv` do relatório nunca é executado.
+  - O pi apaga o token do próprio ambiente ao ler (`takeProgramResumeToken`), então os comandos que o agente roda não o veem e não conseguem forjar o relatório.
+  - O uso do id depende da pergunta 4.
+- **"Ocupada"** tem cinco condições:
+  1. o pi está em `working` ou `blocked`;
+  2. o estúdio está abrindo, antes do primeiro relatório;
+  3. há uma fonte do painel na árvore da aba, ou o visualizador está aberto para ela;
+  4. há texto digitado e não enviado;
+  5. há um processo fora do conjunto conhecido na árvore.
+  - Detalhes e motivos em docs/ABAS.md, seção 4.
+  - O texto não enviado é rastreado pelo que a aba manda para a PTY. Enter, Ctrl+C e a passagem a `working` zeram a marca. A regra é conservadora de propósito: um erro só adia a soltura.
+
+### Soltar a aba (copiado do OhMyGame)
+
+- **O relógio é de 10 min** (`native-session.js`, `IDLE_PROCESS_MS`): enquanto a aba está ativa ou ocupada, `lastUsed = agora`. A varredura é a cada 10 s, e não a cada 60 s, para a soltura não atrasar até 1 min.
+- **Uma aba de fundo ociosa no máximo** (`preview.js`, `MAX_UNUSED_PREVIEWS = 1` e `collectIdle`). Cada aba guarda `idleSince`, a hora em que deixou de estar ativa ou ocupada. Ao sair de uma aba e a cada 10 s, se houver mais de uma aba de fundo ociosa com o estúdio rodando, a de `idleSince` mais antigo é solta. A aba ativa e as ocupadas nunca contam.
+- **A aba ativa nunca é solta**, nem com a janela minimizada. Soltá-la trocaria a tela debaixo dos olhos do Jean, e a regra da tarefa já a exclui das ociosas.
+- **Ao soltar, o terminal da aba é descartado.** Uma aba viva custa cerca de 1,3 MB de JS e 0,13 MB de linhas com o pi (que usa a tela alternativa). Com o histórico normal cheio, seriam até 14,5 MB a 140 colunas.
+  - Manter o terminal não serviria para nada: ao reabrir, o pi entra na tela alternativa e redesenha tudo.
+  - Os quadros guardados no Rust e o estado do painel da aba também saem.
+- **Só a aba ativa tem o renderizador WebGL.** Ao sair de uma aba, o addon é descartado; ao voltar, é carregado de novo, e o atlas se refaz sob demanda. Assim o número de contextos WebGL e de atlas de glifos (até ~32 MB cada) não cresce com as abas. Um terminal escondido continua recebendo a saída; o xterm só deixa de desenhar.
+
+### Encerrar a árvore
+
+- **Fechar uma aba:** solta a sessão da PTY (fecha o pseudoconsole, que manda `CTRL_CLOSE` aos clientes, e encerra o `cmd.exe`), espera até 3 s e encerra os descendentes que sobraram. É o `taskkill /t` → 3 s → `/t /f` do OhMyGame (`process-lifecycle.js`).
+  - Os descendentes são fotografados antes de fechar e conferidos pelo PID, pela hora de criação e pelo nome do executável. É a identidade de `process-recovery.js`, que impede matar um PID reaproveitado.
+  - **O `bgdeskw.exe` nunca é encerrado**, mesmo sendo descendente. Ele pode ter nascido dentro da aba (o `bgdesk.dll` liga o host com `Process.Start`), e leva as camadas de todas as sessões.
+- **Job Object com `KILL_ON_JOB_CLOSE`: descartado.** Dois motivos:
+  - Se uma aba ligar o BgDesk, o host entra no job dela. Fechar a aba, ou um crash do app, mataria o BgDesk e as camadas de todas as sessões. Não há como tirar um processo de um job, e o `BREAKAWAY` dependeria do BgDesk criar o host com `CREATE_BREAKAWAY_FROM_JOB`.
+  - Medido sem job, com o app morto à força: a árvore inteira terminou em menos de 8 s, inclusive com o Chromium aberto (18 processos). O job não traria ganho.
+  - O teste vai ser repetido com o exe do app.
+- **Limite de quedas** (`extension-hosts.js`, 3 em 5 min).
+  - Conta como queda: o estúdio terminar sem pedido do app com código diferente de 0, ou terminar antes do primeiro relatório do pi. O `/quit` e o Ctrl+D saem com 0 e não contam.
+  - Na terceira queda em 5 min, a aba deixa de reabrir sozinha (ao ser ativada ou restaurada), mostra o erro e oferece "Tentar de novo". O clique do Jean zera a contagem, como religar o plugin.
+
+### Painel, janela e ciclo
+
+- **Um ciclo e uma conexão para todas as abas.** A thread do painel faz uma foto dos processos por volta e calcula os descendentes de cada raiz. Há uma conexão `/ws` com o BgDesk, pedindo `watch` só da camada da aba ativa, e no máximo um screencast, o da fonte assistida.
+  - As fontes das abas de fundo continuam sendo calculadas: é delas que vêm os sinais "teste visual" e "precisa de você" e a condição de "ocupada".
+  - Os retratos vão para a interface com o id da aba.
+- **Janela minimizada:** o WebView2 informa `document.hidden`; medido, o `visibilitychange` dispara ao minimizar e ao restaurar. O `updateWatch()` já usa isso.
+- **Janela escondida:** `SW_HIDE` não muda o `visibilityState` (medido). O wry não mexe no `IsVisible` do controller. Então o Rust consulta `is_visible()` e `is_minimized()` da janela a cada volta e corta os quadros.
+- **Ciclo com a janela minimizada ou escondida: a cada 60 s**, e não a cada 1 s. É o que o renderer do OhMyGame faz: só atualiza ao ficar visível, e no máximo a cada 60 s. Ao restaurar, o `visibilitychange` acorda o ciclo na hora. A soltura e o estado do pi não dependem desse ciclo.
+
+### Abrir, lembrar e retomar
+
+- **Uma aba por pasta.** Abrir de novo um projeto já aberto vai para a aba dele. Duas abas na mesma pasta pegariam a mesma conversa com `-c`, e dois pi gravariam no mesmo `.jsonl`.
+- **Estúdio fora do app na mesma pasta:** o app não detecta. O `-c` pode pegar a conversa que um estúdio do Windows Terminal está usando. A pergunta 4 reduz o caso às aberturas novas.
+- **Recentes no `config.json`:** até 10 pastas, com a hora da última abertura. O título não é guardado: é lido na hora de mostrar, com 64 KB do começo e 64 KB do fim do `.jsonl` mais recente da pasta, como o `conversation-cache.js` (as conversas reais chegam a 26 MB).
+  - O nome vem do `session_info` mais recente no fim do arquivo; sem nome, vale a primeira mensagem do usuário, no começo.
+  - A pasta de sessões é calculada como o pi faz (`--<caminho com / \ : trocados por ->--`), só para leitura.
+  - O `lastFolder` atual vira o primeiro recente.
+- **Atalhos:** Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T e Ctrl+Shift+W, iguais aos do Windows Terminal. Conferi a tabela de atalhos do pi: o Ctrl+W e o Ctrl+T são dele; os quatro do WT estão livres.
+
 ## Pasta do projeto
 
 - Ao abrir, o app usa a última pasta, se ela ainda existir. Se não, mostra a tela "Escolha a pasta do projeto". Para trocar de pasta, clique no caminho na barra. O app pede confirmação antes de encerrar a sessão atual. O seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor…".
@@ -154,7 +223,7 @@ O painel mostra **a tela que o agente desta sessão está usando agora**: o nave
 
 - **Porta de depuração via `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`.** Quem consegue definir variáveis de ambiente no mesmo usuário também lê o `web.token` direto, então o ganho seria nulo. Além disso, os testes usam essa porta.
 - **Atalho de teclado para trocar de pasta.** Ctrl+Shift+O já é do pi (filtro da árvore). A troca fica no botão da barra.
-- **Job Object para matar a árvore do estúdio.** O teste de troca de pasta mostrou zero processos órfãos só com o fechamento do ConPTY. Um Job Object poderia também matar o host do BgDesk quando o estúdio o liga.
+- **Job Object para matar a árvore do estúdio.** O teste de troca de pasta mostrou zero processos órfãos só com o fechamento do ConPTY. Um Job Object poderia também matar o host do BgDesk quando o estúdio o liga. Reavaliado nas abas, com medição de crash: continua descartado (ver "Abas de projeto").
 - **Zerar o token da memória (`zeroize`).** O valor também fica na memória do WebView2, onde o app não alcança.
 
 Da revisão do painel da sessão (segurança e robustez):
