@@ -1,7 +1,12 @@
 //! Terminal real: ConPTY (conpty.dll + OpenConsole.exe atuais, ao lado do executável)
-//! executando `estudio.cmd` sem alteração.
+//! executando `estudio.cmd` sem alteração, com `-c` ou `--session <id>`.
+//!
+//! O fluxo da PTY também traz os relatórios do próprio pi: o estado (OSC 7501, Program Status)
+//! e o comando de retomada (OSC 7577, Program Resume), de onde sai o id da sessão.
 
+use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +17,8 @@ use std::time::{Duration, Instant};
 /// Junta a saída por até 4 ms (ou 256 KB) antes de mandar para a interface.
 const BATCH_WINDOW: Duration = Duration::from_millis(4);
 const BATCH_MAX: usize = 256 * 1024;
+/// Um relatório OSC maior que isso não é do pi (o dele tem no máximo 2.048 bytes).
+const OSC_MAX: usize = 4096;
 
 pub struct PtySession {
     pub generation: u64,
@@ -59,14 +66,166 @@ fn cmd_exe() -> PathBuf {
         .join("cmd.exe")
 }
 
-/// Inicia o estúdio na pasta. `on_data` recebe a saída bruta; `on_exit` o código de saída.
+/// Id de sessão do pi (UUID). Só isso vai para a linha de comando: nada do relatório é executado.
+pub fn valid_session_id(id: &str) -> bool {
+    id.len() == 36
+        && id.chars().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+// ---------------------------------------------------------------- relatórios do pi
+
+#[derive(Debug, PartialEq)]
+pub enum Report {
+    /// working | blocked | done | error | idle
+    Status(String),
+    /// Sessão em uso, com o PID do pi que mandou o relatório (conferido depois na árvore da aba).
+    Session { pid: u32, id: String },
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Lê os OSC 7501 e 7577 do fluxo, sem mexer nele (o xterm ignora esses códigos).
+/// Um relatório pode vir cortado entre dois pedaços: o começo dele espera o resto.
+pub struct OscScanner {
+    carry: Vec<u8>,
+    token: String,
+}
+
+impl OscScanner {
+    pub fn new(token: String) -> Self {
+        Self { carry: Vec::new(), token }
+    }
+
+    pub fn feed(&mut self, data: &[u8]) -> Vec<Report> {
+        const START: &[u8] = b"\x1b]75";
+        let mut buf = std::mem::take(&mut self.carry);
+        buf.extend_from_slice(data);
+        let mut out = Vec::new();
+        let mut i = 0;
+        let mut keep: Option<usize> = None;
+        while let Some(off) = find(&buf[i..], START) {
+            let pos = i + off;
+            let body_start = pos + 2;
+            // Fim: BEL ou ESC \ .
+            let mut end = None;
+            let mut cut = false;
+            let mut j = body_start;
+            while j < buf.len() && j - body_start <= OSC_MAX {
+                if buf[j] == 0x07 {
+                    end = Some((j, j + 1));
+                    break;
+                }
+                if buf[j] == 0x1b {
+                    if j + 1 >= buf.len() {
+                        cut = true;
+                        break;
+                    }
+                    end = Some((j, if buf[j + 1] == b'\\' { j + 2 } else { j + 1 }));
+                    break;
+                }
+                j += 1;
+            }
+            match end {
+                Some((stop, next)) => {
+                    if let Ok(body) = std::str::from_utf8(&buf[body_start..stop]) {
+                        if let Some(r) = self.parse(body) {
+                            out.push(r);
+                        }
+                    }
+                    i = next;
+                }
+                None => {
+                    // Cortado no fim do pedaço: espera o resto. Longo demais: descarta.
+                    if (cut || j >= buf.len()) && buf.len() - pos <= OSC_MAX {
+                        keep = Some(pos);
+                    }
+                    i = buf.len();
+                    break;
+                }
+            }
+        }
+        if keep.is_none() {
+            // Um começo de relatório no fim do pedaço ("\x1b", "\x1b]", "\x1b]7").
+            for n in (1..START.len()).rev() {
+                if buf.len() >= n && buf.len() - n >= i && buf.ends_with(&START[..n]) {
+                    keep = Some(buf.len() - n);
+                    break;
+                }
+            }
+        }
+        if let Some(k) = keep {
+            self.carry = buf[k..].to_vec();
+        }
+        out
+    }
+
+    fn parse(&self, body: &str) -> Option<Report> {
+        if let Some(rest) = body.strip_prefix("7501;") {
+            let state = rest.split(':').find_map(|kv| kv.strip_prefix("state="))?;
+            return matches!(state, "working" | "blocked" | "done" | "error" | "idle").then(|| Report::Status(state.to_string()));
+        }
+        let rest = body.strip_prefix("7577;")?;
+        if self.token.is_empty() {
+            return None;
+        }
+        // O pi assina o relatório: sha256("<corpo>:<token>"). O token só existe no ambiente do pi
+        // (ele apaga ao ler), então um programa que imprime no terminal não consegue forjar.
+        let (signed, mac) = rest.rsplit_once(":mac=")?;
+        let want = hex(&Sha256::digest(format!("{signed}:{}", self.token).as_bytes()));
+        if !mac.eq_ignore_ascii_case(&want) {
+            return None;
+        }
+        let mut pid = None;
+        let mut argv = None;
+        for kv in signed.split(':') {
+            if let Some(v) = kv.strip_prefix("pid=") {
+                pid = v.parse::<u32>().ok();
+            } else if let Some(v) = kv.strip_prefix("argv=") {
+                argv = Some(v);
+            }
+        }
+        let args: Vec<String> = argv?
+            .split(',')
+            .filter_map(|a| base64::engine::general_purpose::STANDARD.decode(a).ok())
+            .filter_map(|b| String::from_utf8(b).ok())
+            .collect();
+        let at = args.iter().position(|a| a == "--session")?;
+        let id = args.get(at + 1)?;
+        let pid = pid?;
+        valid_session_id(id).then(|| Report::Session { pid, id: id.clone() })
+    }
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn random_token() -> String {
+    let mut b = [0u8; 32];
+    if getrandom::fill(&mut b).is_err() {
+        // Sem fonte aleatória, o relatório de retomada simplesmente não é aceito.
+        return String::new();
+    }
+    hex(&b)
+}
+
+// ---------------------------------------------------------------- sessão
+
+/// Inicia o estúdio na pasta: `--session <id>` para voltar à conversa exata, senão `-c`
+/// (a última conversa da pasta). `on_data` recebe a saída bruta; `on_report` os relatórios do pi;
+/// `on_exit` o código de saída.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn(
     generation: u64,
     folder: &str,
+    session: Option<&str>,
     cols: u16,
     rows: u16,
     playwright_config: Option<&std::path::Path>,
     mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
+    mut on_report: impl FnMut(Report) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
 ) -> Result<PtySession, String> {
     let script = estudio_cmd().filter(|p| p.is_file()).ok_or_else(|| {
@@ -76,15 +235,29 @@ pub fn spawn(
         .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
         .map_err(|e| format!("Não consegui criar o terminal (ConPTY): {e}"))?;
 
-    // Igual a digitar `estudio` num terminal: o .cmd roda pelo cmd.exe.
+    // Igual a digitar `estudio -c` num terminal: o .cmd roda pelo cmd.exe e repassa os argumentos ao pi.
     let mut cmd = CommandBuilder::new(cmd_exe());
     cmd.arg("/c");
     cmd.arg(script.as_os_str());
+    match session.filter(|s| valid_session_id(s)) {
+        Some(id) => {
+            cmd.arg("--session");
+            cmd.arg(id);
+        }
+        None => cmd.arg("-c"),
+    }
     cmd.cwd(folder);
     // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
     cmd.env("PI_HYPERLINKS", "1");
     cmd.env("COLORTERM", "truecolor");
+    // O pi informa o estado (working, blocked, done...) e a sessão em uso: ajustes documentados
+    // dele (docs/terminal-setup.md, "Program status" e "Program resume").
+    cmd.env("PI_PROGRAM_STATUS", "1");
+    let token = random_token();
+    if !token.is_empty() {
+        cmd.env("OSC7577_TOKEN", &token);
+    }
     // O Playwright MCP lê esta config, que só acrescenta --remote-debugging-port=0 ao navegador
     // (decisão de produto 3 do painel). Quem chama decide se ela vale (ver lib.rs).
     if let Some(cfg) = playwright_config {
@@ -121,6 +294,7 @@ pub fn spawn(
         })
         .map_err(|e| e.to_string())?;
 
+    let mut scanner = OscScanner::new(token);
     std::thread::Builder::new()
         .name("pty-send".into())
         .spawn(move || {
@@ -133,6 +307,9 @@ pub fn spawn(
                         Err(RecvTimeoutError::Timeout) => break,
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
+                }
+                for r in scanner.feed(&batch) {
+                    on_report(r);
                 }
                 on_data(batch);
             }
@@ -150,4 +327,61 @@ pub fn spawn(
         .map_err(|e| e.to_string())?;
 
     Ok(PtySession { generation, alive, pid, master: pair.master, writer, killer })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn b64(s: &str) -> String {
+        base64::engine::general_purpose::STANDARD.encode(s)
+    }
+
+    fn resume(token: &str, id: &str) -> Vec<u8> {
+        let argv = ["pi", "--agent-dir", r"C:\x", "--session", id].map(b64).join(",");
+        let body = format!("pid=4242:time=1796471400:argv={argv}");
+        let mac = hex(&Sha256::digest(format!("{body}:{token}").as_bytes()));
+        format!("\x1b]7577;{body}:mac={mac}\x1b\\").into_bytes()
+    }
+
+    #[test]
+    fn reads_status() {
+        let mut s = OscScanner::new("t".into());
+        let r = s.feed(b"abc\x1b]7501;state=working:app=pi\x1b\\def\x1b]7501;state=done:app=pi:msg=eA==\x07");
+        assert_eq!(r, vec![Report::Status("working".into()), Report::Status("done".into())]);
+        assert!(s.feed(b"\x1b]7501;state=hacked\x07").is_empty());
+        assert!(s.carry.is_empty());
+    }
+
+    #[test]
+    fn status_split_between_chunks() {
+        let mut s = OscScanner::new("t".into());
+        assert!(s.feed(b"texto \x1b").is_empty());
+        assert!(s.feed(b"]75").is_empty());
+        assert!(s.feed(b"01;state=id").is_empty());
+        assert_eq!(s.feed(b"le\x1b").len(), 0);
+        assert_eq!(s.feed(b"\\resto"), vec![Report::Status("idle".into())]);
+        assert!(s.carry.is_empty());
+    }
+
+    #[test]
+    fn resume_needs_valid_mac_and_uuid() {
+        let id = "01a2460a-1710-7070-96a2-1656c890bcff";
+        let mut s = OscScanner::new("segredo".into());
+        assert_eq!(s.feed(&resume("segredo", id)), vec![Report::Session { pid: 4242, id: id.into() }]);
+        // Token errado (relatório forjado por quem não tem o token): recusado.
+        assert!(s.feed(&resume("outro", id)).is_empty());
+        // Id que não é UUID (um caminho, ou algo para injetar argumentos): recusado.
+        assert!(s.feed(&resume("segredo", "--extension=x")).is_empty());
+        // Sem token (falha da fonte aleatória), nada é aceito.
+        let mut s = OscScanner::new(String::new());
+        assert!(s.feed(&resume("", id)).is_empty());
+    }
+
+    #[test]
+    fn session_ids() {
+        assert!(valid_session_id("01a2460a-1710-7070-96a2-1656c890bcff"));
+        assert!(!valid_session_id("01a2460a17107070-96a2-1656c890bcff-"));
+        assert!(!valid_session_id("../../x"));
+    }
 }

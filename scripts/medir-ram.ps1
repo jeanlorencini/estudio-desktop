@@ -4,7 +4,9 @@
 # Colunas: WS = working set total (inclui páginas compartilhadas de DLLs, contadas em cada processo);
 #          WSPriv = working set privado (a coluna "Memória" do Gerenciador de Tarefas);
 #          Commit = bytes privados confirmados.
-param([string]$Nome = "estudio-desktop")
+# -ProcId mede só uma instância (por exemplo, a de teste ao lado do app instalado).
+# Com abas, cada cmd.exe é o estúdio de uma aba: a soma do grupo "estudio" é a de todas as abas.
+param([string]$Nome = "estudio-desktop", [int]$ProcId = 0)
 
 $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
 $byParent = $all | Group-Object ParentProcessId -AsHashTable -AsString
@@ -19,7 +21,7 @@ function Get-Tree([int]$id) {
     return $out
 }
 
-$roots = $all | Where-Object { $_.Name -eq "$Nome.exe" }
+$roots = if ($ProcId) { $all | Where-Object ProcessId -eq $ProcId } else { $all | Where-Object { $_.Name -eq "$Nome.exe" } }
 if (-not $roots) { Write-Output "Processo $Nome.exe não encontrado."; exit 1 }
 foreach ($root in $roots) {
     $tree = Get-Tree $root.ProcessId
@@ -38,6 +40,8 @@ foreach ($root in $roots) {
         }
     }
     $rows | Sort-Object Grupo, Nome | Format-Table -AutoSize | Out-String -Width 200 | Write-Output
+    $abas = @($all | Where-Object { $tree -contains $_.ProcessId -and $_.Name -eq "cmd.exe" }).Count
+    Write-Output ("Abas com estudio rodando: {0}" -f $abas)
     foreach ($g in "app", "estudio") {
         $r = @($rows | Where-Object Grupo -eq $g)
         $s = { param($f) [math]::Round((($r | Measure-Object $f -Sum).Sum), 1) }

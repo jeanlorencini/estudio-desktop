@@ -8,9 +8,9 @@
   </head>
   <body>
     <header id="topbar">
-      <button id="folder-btn" class="bar-btn folder" title="Trocar a pasta do projeto">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z" /></svg>
-        <span id="folder-name">Escolher pasta…</span>
+      <div id="tabbar" role="tablist" aria-label="Projetos abertos"></div>
+      <button id="new-tab" class="bar-btn icon-btn" title="Abrir um projeto numa aba nova (Ctrl+Shift+T)" aria-label="Abrir projeto" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
       </button>
       <span class="spacer"></span>
       <span id="src-status" class="status" data-state="none" role="status" aria-live="polite">
@@ -24,16 +24,30 @@
 
     <main id="body">
       <section id="term-wrap">
-        <div id="term"></div>
-        <div id="welcome" hidden>
+        <div id="term-host"></div>
+        <div id="tab-overlay" hidden>
           <div class="card">
-            <h1>Estúdio</h1>
-            <p id="welcome-text">Escolha a pasta do projeto. O estúdio abre nela.</p>
+            <div id="overlay-spin" class="spinner" hidden></div>
+            <h2 id="overlay-title"></h2>
+            <p id="overlay-text"></p>
             <div class="actions">
-              <button id="welcome-retry" class="primary" hidden>Tentar de novo</button>
-              <button id="welcome-btn" class="primary">Escolher pasta do projeto</button>
+              <button id="overlay-retry" class="primary" hidden>Tentar de novo</button>
+              <button id="overlay-close" class="secondary" hidden>Fechar a aba</button>
+            </div>
+          </div>
+        </div>
+        <div id="welcome" hidden>
+          <div class="card wide">
+            <h1>Estúdio</h1>
+            <p id="welcome-text">Abra a pasta de um projeto. Cada projeto fica numa aba, com o seu estúdio, e a última conversa dele continua.</p>
+            <div class="actions">
+              <button id="welcome-btn" class="primary">Abrir pasta do projeto</button>
             </div>
             <p id="welcome-error" class="error" hidden></p>
+            <div id="welcome-recent" class="recent-list" hidden>
+              <h3>Recentes</h3>
+              <div class="recent-items"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -91,9 +105,22 @@
       </aside>
     </main>
 
+    <div id="menu" role="menu" aria-label="Abrir projeto" hidden>
+      <button class="menu-item open-folder" role="menuitem">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4l1.5 1.5h7.5v8h-13z" /></svg>
+        <span class="mi-name">Abrir pasta…</span>
+      </button>
+      <div class="recent-list">
+        <h3>Recentes</h3>
+        <div class="recent-items"></div>
+      </div>
+    </div>
+
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="i-browser" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M1.5 5.5h13M4 4h.01M6 4h.01" /></symbol>
       <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" /><path d="M5.5 13.5h5M8 11v2.5" /></symbol>
+      <symbol id="i-screen" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="9" rx="1.2" /><path d="M6 14h4" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.5 10.2A5 5 0 0 1 5.8 3.5a5 5 0 1 0 6.7 6.7z" /></symbol>
     </svg>
 
     <script type="module" src="/src/main.js"></script>

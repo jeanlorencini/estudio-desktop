@@ -4,14 +4,16 @@ mod fontes;
 mod panel_native;
 mod procs;
 mod pty;
+mod recentes;
 
-use config::ConfigStore;
+use config::{ConfigStore, TabCfg};
 use fontes::{ControlMode, Fontes, Snapshot, Watch};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
@@ -39,7 +41,8 @@ struct Panel {
 
 struct AppState {
     config: Mutex<ConfigStore>,
-    pty: Mutex<Option<pty::PtySession>>,
+    /// Uma sessão do estúdio por aba (id da aba criado na interface).
+    ptys: Mutex<HashMap<String, pty::PtySession>>,
     panel: Mutex<Panel>,
     /// Porta do visualizador; usada também pelo filtro de navegação da webview do visualizador.
     port: Arc<AtomicU16>,
@@ -49,7 +52,10 @@ struct AppState {
     /// Pasta do WebView2 quando há perfil de teste (as duas webviews precisam da mesma).
     webview_dir: Option<PathBuf>,
     picking: AtomicBool,
+    /// Um pedido de fechar a janela está sendo tratado (pela interface ou pelo diálogo de reserva).
     closing: AtomicBool,
+    /// A interface recebeu o pedido de fechar (senão o Rust pergunta sozinho).
+    close_ack: AtomicBool,
     opening_viewer: AtomicBool,
 }
 
@@ -83,14 +89,56 @@ fn focus_window(app: &AppHandle) {
     }
 }
 
-fn session_running(app: &AppHandle) -> bool {
-    app.state::<AppState>()
-        .pty
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|s| s.alive.load(Ordering::SeqCst))
-        .unwrap_or(false)
+fn any_session_running(app: &AppHandle) -> bool {
+    app.state::<AppState>().ptys.lock().unwrap().values().any(|s| s.alive.load(Ordering::SeqCst))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Encerra a sessão de uma aba e a árvore dela, como o OhMyGame (`process-lifecycle.js`):
+/// primeiro o pedido educado (fechar o pseudoconsole manda CTRL_CLOSE aos clientes e o cmd.exe é
+/// encerrado), depois de até 3 s o que sobrou é encerrado à força. Os processos são conferidos
+/// pelo PID e pela hora de criação (como `process-recovery.js`), e o host do BgDesk nunca entra
+/// na lista (procs::descendants), porque ele leva as camadas de todas as sessões.
+fn end_session(session: pty::PtySession) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let tree: Vec<(u32, u64)> = session
+            .pid
+            .and_then(|pid| procs::creation_time(pid).map(|c| (pid, c)))
+            .map(|(pid, c)| {
+                let mut v = vec![(pid, c)];
+                v.extend(procs::descendants(&procs::snapshot(), pid, c).into_iter().map(|(p, ct)| (p.pid, ct)));
+                v
+            })
+            .unwrap_or_default();
+        drop(session);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let left: Vec<(u32, u64)> = tree.iter().copied().filter(|(p, c)| procs::creation_time(*p) == Some(*c)).collect();
+            if left.is_empty() {
+                return;
+            }
+            if Instant::now() >= deadline {
+                for (p, c) in left {
+                    procs::terminate(p, c);
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    })
+}
+
+/// Encerra todas as sessões em paralelo e espera (no máximo ~3 s): o app não sai deixando órfãos.
+fn end_all_sessions(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else { return };
+    let sessions: Vec<pty::PtySession> = state.ptys.lock().unwrap().drain().map(|(_, s)| s).collect();
+    let handles: Vec<_> = sessions.into_iter().map(end_session).collect();
+    for h in handles {
+        let _ = h.join();
+    }
 }
 
 fn profile_dir() -> Option<PathBuf> {
@@ -233,21 +281,44 @@ fn open_viewer(app: &AppHandle, link: bgdesk::ViewerLink, fragment: Option<Strin
     Ok(())
 }
 
+/// A janela está à vista (nem minimizada nem escondida)? Pergunta ao Windows: o `is_visible()` do
+/// Tauri lê uma marca interna, que não muda se a janela for escondida por fora (medido).
+fn window_shown(app: &AppHandle) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    let Some(h) = app.get_window("main").and_then(|w| w.hwnd().ok()) else { return true };
+    let h = HWND(h.0 as _);
+    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
+}
+
 /// Ciclo do painel: a cada segundo (ou quando algo muda) olha a sessão e avisa a interface.
 fn tracker(app: AppHandle) {
     let state = app.state::<AppState>();
     let fontes = state.fontes.clone();
     let Some(wake) = fontes.take_wake_rx() else { return };
     fontes.start_pacer();
+    let mut visible = true;
+    let mut last_tick: Option<Instant> = None;
     loop {
-        let _ = wake.recv_timeout(Duration::from_millis(1000));
+        let woke = wake.recv_timeout(Duration::from_millis(1000)).is_ok();
         while wake.try_recv().is_ok() {}
+        // Janela minimizada ou escondida: nenhum quadro sai e a volta completa é a cada 60 s, como o
+        // renderer do OhMyGame. A visibilidade é conferida a cada segundo (uma chamada ao Windows):
+        // esconder a janela não muda o visibilityState da página, então ninguém mais acordaria o ciclo.
+        let shown = window_shown(&app);
+        let came_back = shown && !visible;
+        visible = shown;
+        fontes.set_visible(visible);
+        if !visible && !woke && !came_back && last_tick.map(|t| t.elapsed() < Duration::from_secs(60)).unwrap_or(false) {
+            continue;
+        }
+        last_tick = Some(Instant::now());
         let viewer_open = app.get_webview(PANEL).is_some();
-        let (snap, close) = fontes.tick(viewer_open);
+        let (snaps, close) = fontes.tick(viewer_open);
         if close {
             close_viewer(&app);
         }
-        if let Some(snap) = snap {
+        for snap in snaps {
             let _ = app.emit_to(EventTarget::webview(UI), "panel-sources", snap);
         }
     }
@@ -257,17 +328,65 @@ fn tracker(app: AppHandle) {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct InitInfo {
-    config: config::Config,
+struct TabInit {
+    folder: String,
+    session_id: Option<String>,
     folder_ok: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InitInfo {
+    panel_width: f64,
+    panel_visible: bool,
+    tabs: Vec<TabInit>,
+    active_tab: usize,
 }
 
 #[tauri::command]
 fn init(webview: Webview, state: State<AppState>) -> Result<InitInfo, String> {
     ensure_ui(&webview)?;
     let cfg = state.config.lock().unwrap().data.clone();
-    let folder_ok = cfg.last_folder.as_deref().map(|f| std::path::Path::new(f).is_dir()).unwrap_or(false);
-    Ok(InitInfo { config: cfg, folder_ok })
+    Ok(InitInfo {
+        panel_width: cfg.panel_width,
+        panel_visible: cfg.panel_visible,
+        tabs: cfg
+            .tabs
+            .iter()
+            .map(|t| TabInit {
+                folder: t.folder.clone(),
+                session_id: t.session_id.clone().filter(|s| pty::valid_session_id(s)),
+                folder_ok: std::path::Path::new(&t.folder).is_dir(),
+            })
+            .collect(),
+        active_tab: cfg.active_tab,
+    })
+}
+
+/// As abas abertas (ordem, conversa de cada uma e a ativa): voltam ao reabrir o app.
+#[tauri::command]
+fn tabs_save(webview: Webview, state: State<AppState>, tabs: Vec<TabCfg>, active: usize) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let tabs: Vec<TabCfg> = tabs
+        .into_iter()
+        .filter(|t| !t.folder.is_empty())
+        .map(|t| TabCfg { session_id: t.session_id.filter(|s| pty::valid_session_id(s)), ..t })
+        .collect();
+    let mut cfg = state.config.lock().unwrap();
+    if cfg.data.tabs != tabs || cfg.data.active_tab != active {
+        cfg.data.active_tab = if active < tabs.len() { active } else { 0 };
+        cfg.data.tabs = tabs;
+        cfg.save();
+    }
+    Ok(())
+}
+
+/// Projetos recentes com o título da última conversa (64 KB do começo e do fim de cada arquivo).
+#[tauri::command(async)]
+fn recent_list(webview: Webview, state: State<'_, AppState>) -> Result<Vec<recentes::RecentInfo>, String> {
+    ensure_ui(&webview)?;
+    let folders: Vec<String> = state.config.lock().unwrap().data.recent.iter().map(|r| r.folder.clone()).collect();
+    Ok(folders.iter().map(|f| recentes::info(f)).collect())
 }
 
 /// Libera a trava do seletor de pasta mesmo se o diálogo falhar.
@@ -287,7 +406,7 @@ async fn pick_folder(webview: Webview, app: AppHandle) -> Result<Option<String>,
     }
     let _guard = PickGuard(&state.picking);
     let mut dialog = app.dialog().file().set_title("Escolha a pasta do projeto");
-    if let Some(last) = state.config.lock().unwrap().data.last_folder.clone() {
+    if let Some(last) = state.config.lock().unwrap().data.recent.first().map(|r| r.folder.clone()) {
         dialog = dialog.set_directory(last);
     }
     if let Some(w) = app.get_window("main") {
@@ -299,33 +418,81 @@ async fn pick_folder(webview: Webview, app: AppHandle) -> Result<Option<String>,
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
+/// Pergunta do sistema (fechar uma aba ocupada, fechar a janela): o texto vem da interface.
 #[tauri::command]
-async fn confirm_restart(webview: Webview, app: AppHandle, folder: String) -> Result<bool, String> {
+async fn confirm(
+    webview: Webview,
+    app: AppHandle,
+    title: String,
+    message: String,
+    ok: String,
+    cancel: String,
+) -> Result<bool, String> {
     ensure_ui(&webview)?;
     let mut dialog = app
         .dialog()
-        .message(format!(
-            "A sessão atual do estúdio será encerrada e uma nova começará em:\n\n{folder}"
-        ))
-        .title("Trocar de pasta")
+        .message(message)
+        .title(title)
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Encerrar e trocar".into(), "Cancelar".into()));
+        .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel));
     if let Some(w) = app.get_window("main") {
         dialog = dialog.parent(&w);
     }
-    let ok = dialog.blocking_show();
+    let answer = dialog.blocking_show();
     focus_window(&app);
-    Ok(ok)
+    Ok(answer)
 }
 
-/// Abre o estúdio na pasta. A geração vem da interface, que assim descarta saída e
-/// avisos de saída de sessões anteriores sem corrida.
+#[tauri::command]
+fn set_title(webview: Webview, app: AppHandle, title: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    if let Some(w) = app.get_window("main") {
+        let _ = w.set_title(&title);
+    }
+    Ok(())
+}
+
+/// O PID do relatório de retomada é um processo da árvore desta sessão?
+fn in_tree(root: &OnceLock<(u32, u64)>, pid: u32) -> bool {
+    // O pi manda o primeiro relatório ~0,7 s depois de abrir; a raiz já está guardada bem antes.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let (rpid, rctime) = loop {
+        if let Some(r) = root.get() {
+            break *r;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    procs::descendants(&procs::snapshot(), rpid, rctime).iter().any(|(p, _)| p.pid == pid)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TabEvent {
+    tab: String,
+    generation: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<u32>,
+}
+
+/// Abre o estúdio de uma aba: `--session <id>` volta à conversa exata (aba solta ou restaurada,
+/// decisão de produto 4 das abas); sem id, `-c` (a última conversa da pasta). A geração vem da
+/// interface, que assim descarta saída e avisos de sessões anteriores sem corrida.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 fn pty_start(
     webview: Webview,
     app: AppHandle,
+    tab: String,
     folder: String,
     generation: u64,
+    session: Option<String>,
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
@@ -335,54 +502,69 @@ fn pty_start(
         return Err(format!("A pasta não existe mais: {folder}"));
     }
     let state = app.state::<AppState>();
-    // Encerra a sessão anterior fora desta thread (fechar o ConPTY pode demorar).
-    if let Some(old) = state.pty.lock().unwrap().take() {
-        std::thread::spawn(move || drop(old));
+    // Encerra a sessão anterior desta aba fora desta thread (fechar o ConPTY pode demorar).
+    if let Some(old) = state.ptys.lock().unwrap().remove(&tab) {
+        end_session(old);
     }
-    state.fontes.set_root(None, generation, None);
-    close_viewer(&app);
+    state.fontes.set_root(&tab, None, generation, None);
+    if app.get_webview(PANEL).is_some() {
+        state.fontes.clear_control();
+        close_viewer(&app);
+    }
     let (playwright, browser_note) = playwright_for_session(state.playwright_config.as_deref());
-    let app_exit = app.clone();
+    let root: Arc<OnceLock<(u32, u64)>> = Arc::new(OnceLock::new());
+    let (app_report, tab_report, root_report) = (app.clone(), tab.clone(), root.clone());
+    let (app_exit, tab_exit) = (app.clone(), tab.clone());
     let session = pty::spawn(
         generation,
         &folder,
+        session.as_deref(),
         cols,
         rows,
         playwright.as_deref(),
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
+        move |report| {
+            let ev = match report {
+                pty::Report::Status(s) => TabEvent { tab: tab_report.clone(), generation, state: Some(s), session_id: None, code: None },
+                pty::Report::Session { pid, id } => {
+                    // Só vale o relatório do pi desta aba (assinado com o token dela e vindo da árvore dela).
+                    if !in_tree(&root_report, pid) {
+                        return;
+                    }
+                    TabEvent { tab: tab_report.clone(), generation, state: None, session_id: Some(id), code: None }
+                }
+            };
+            let name = if ev.state.is_some() { "pty-status" } else { "pty-session" };
+            let _ = app_report.emit_to(EventTarget::webview(UI), name, ev);
+        },
         move |code| {
-            #[derive(Clone, Serialize)]
-            struct Exit {
-                generation: u64,
-                code: Option<u32>,
-            }
-            let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", Exit { generation, code });
+            let ev = TabEvent { tab: tab_exit, generation, state: None, session_id: None, code };
+            let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", ev);
         },
     )?;
-    state.fontes.set_root(session.pid, generation, browser_note);
-    *state.pty.lock().unwrap() = Some(session);
-    let mut cfg = state.config.lock().unwrap();
-    cfg.data.last_folder = Some(folder.clone());
-    cfg.save();
-    drop(cfg);
-    if let Some(w) = app.get_window("main") {
-        let name = std::path::Path::new(&folder)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(folder);
-        let _ = w.set_title(&format!("{name} — Estúdio"));
+    if let Some(pid) = session.pid {
+        if let Some(ct) = procs::creation_time(pid) {
+            let _ = root.set((pid, ct));
+        }
     }
+    state.fontes.set_root(&tab, session.pid, generation, browser_note);
+    if let Some(old) = state.ptys.lock().unwrap().insert(tab, session) {
+        end_session(old);
+    }
+    let mut cfg = state.config.lock().unwrap();
+    cfg.data.touch_recent(&folder, now_ms());
+    cfg.save();
     Ok(())
 }
 
 /// Assíncrono: uma colagem grande com o pi ocupado não congela a janela. A interface envia
 /// uma escrita por vez, então a ordem se mantém.
 #[tauri::command(async)]
-fn pty_write(webview: Webview, state: State<'_, AppState>, generation: u64, data: String) -> Result<(), String> {
+fn pty_write(webview: Webview, state: State<'_, AppState>, tab: String, generation: u64, data: String) -> Result<(), String> {
     ensure_ui(&webview)?;
-    if let Some(s) = state.pty.lock().unwrap().as_mut() {
+    if let Some(s) = state.ptys.lock().unwrap().get_mut(&tab) {
         if s.generation == generation {
             s.write(data.as_bytes()).map_err(|e| e.to_string())?;
         }
@@ -391,12 +573,24 @@ fn pty_write(webview: Webview, state: State<'_, AppState>, generation: u64, data
 }
 
 #[tauri::command]
-fn pty_resize(webview: Webview, state: State<AppState>, generation: u64, cols: u16, rows: u16) -> Result<(), String> {
+fn pty_resize(webview: Webview, state: State<AppState>, tab: String, generation: u64, cols: u16, rows: u16) -> Result<(), String> {
     ensure_ui(&webview)?;
-    if let Some(s) = state.pty.lock().unwrap().as_ref() {
+    if let Some(s) = state.ptys.lock().unwrap().get(&tab) {
         if s.generation == generation {
             s.resize(cols.max(10), rows.max(2));
         }
+    }
+    Ok(())
+}
+
+/// Fecha ou solta a aba: encerra só a árvore do estúdio dela.
+#[tauri::command(async)]
+fn pty_close(webview: Webview, app: AppHandle, tab: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let state = app.state::<AppState>();
+    state.fontes.remove_root(&tab);
+    if let Some(old) = state.ptys.lock().unwrap().remove(&tab) {
+        end_session(old);
     }
     Ok(())
 }
@@ -483,9 +677,25 @@ fn panel_watch(webview: Webview, state: State<AppState>, source: Option<String>,
 }
 
 #[tauri::command(async)]
-fn panel_state(webview: Webview, state: State<'_, AppState>) -> Result<Snapshot, String> {
+fn panel_state(webview: Webview, state: State<'_, AppState>) -> Result<Vec<Snapshot>, String> {
     ensure_ui(&webview)?;
-    Ok(state.fontes.snapshot())
+    Ok(state.fontes.snapshots())
+}
+
+/// A aba à vista mudou: o painel, os quadros e o controle passam a ser dela.
+#[tauri::command]
+fn panel_set_active(webview: Webview, state: State<AppState>, tab: Option<String>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.fontes.set_active(tab);
+    Ok(())
+}
+
+/// A janela voltou a ficar à vista: o ciclo do painel roda já, sem esperar os 60 s.
+#[tauri::command]
+fn panel_wake(webview: Webview, state: State<AppState>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.fontes.wake();
+    Ok(())
 }
 
 /// Abre o visualizador original: numa camada desta sessão (assumir o controle ou responder a um
@@ -573,32 +783,67 @@ fn ui_url_allowed(u: &Url) -> bool {
     local_app || dev || u.scheme() == "about"
 }
 
-/// Fechar a janela com o estúdio rodando pede confirmação (o mesmo cuidado da troca de pasta).
-fn confirm_close(app: &AppHandle) {
+/// Fechar a janela: quem decide é a interface, que sabe quais abas estão ocupadas (decisão de
+/// produto 1 das abas: só confirma se alguma estiver, dizendo o motivo). Se ela não responder em
+/// 3 s (travada?), o Rust pergunta sozinho, com o aviso genérico.
+fn request_close(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.closing.swap(true, Ordering::SeqCst) {
         return;
     }
+    state.close_ack.store(false, Ordering::SeqCst);
+    let _ = app.emit_to(EventTarget::webview(UI), "close-requested", ());
     let app2 = app.clone();
-    let mut dialog = app
-        .dialog()
-        .message("O estúdio ainda está rodando. Fechar a janela encerra a sessão e o que o agente estiver fazendo.")
-        .title("Fechar o Estúdio")
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Encerrar e fechar".into(), "Cancelar".into()));
-    if let Some(w) = app.get_window("main") {
-        dialog = dialog.parent(&w);
-    }
-    dialog.show(move |ok| {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
         let state = app2.state::<AppState>();
-        if ok {
-            state.pty.lock().unwrap().take();
-            app2.exit(0);
-        } else {
-            state.closing.store(false, Ordering::SeqCst);
-            focus_window(&app2);
+        if state.close_ack.load(Ordering::SeqCst) || !state.closing.load(Ordering::SeqCst) {
+            return;
         }
+        let app3 = app2.clone();
+        let mut dialog = app2
+            .dialog()
+            .message("O estúdio ainda está rodando. Fechar a janela encerra as sessões e o que os agentes estiverem fazendo.")
+            .title("Fechar o Estúdio")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Encerrar e fechar".into(), "Cancelar".into()));
+        if let Some(w) = app2.get_window("main") {
+            dialog = dialog.parent(&w);
+        }
+        dialog.show(move |ok| {
+            if ok {
+                app3.exit(0);
+            } else {
+                app3.state::<AppState>().closing.store(false, Ordering::SeqCst);
+                focus_window(&app3);
+            }
+        });
     });
+}
+
+/// A interface recebeu o pedido de fechar e vai decidir.
+#[tauri::command]
+fn close_ack(webview: Webview, state: State<AppState>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.close_ack.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+/// O usuário desistiu de fechar.
+#[tauri::command]
+fn close_cancel(webview: Webview, app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    state.closing.store(false, Ordering::SeqCst);
+    focus_window(&app);
+    Ok(())
+}
+
+/// Fecha o app (as sessões são encerradas no RunEvent::Exit).
+#[tauri::command]
+fn app_exit(webview: Webview, app: AppHandle) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    app.exit(0);
+    Ok(())
 }
 
 pub fn run() {
@@ -607,18 +852,27 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             init,
+            tabs_save,
+            recent_list,
             pick_folder,
-            confirm_restart,
+            confirm,
+            set_title,
             pty_start,
             pty_write,
             pty_resize,
+            pty_close,
             panel_layout,
             panel_subscribe,
             panel_watch,
             panel_state,
+            panel_set_active,
+            panel_wake,
             panel_frame_done,
             panel_control,
             panel_control_close,
+            close_ack,
+            close_cancel,
+            app_exit,
             open_url
         ])
         .setup(|app| {
@@ -629,7 +883,7 @@ pub fn run() {
             let webview_dir = profile.map(|p| p.join("WebView2"));
             app.manage(AppState {
                 config: Mutex::new(store),
-                pty: Mutex::new(None),
+                ptys: Mutex::new(HashMap::new()),
                 panel: Mutex::new(Panel::default()),
                 port: Arc::new(AtomicU16::new(bgdesk::read_port())),
                 refocus_on_load: Arc::new(AtomicBool::new(false)),
@@ -638,6 +892,7 @@ pub fn run() {
                 webview_dir: webview_dir.clone(),
                 picking: AtomicBool::new(false),
                 closing: AtomicBool::new(false),
+                close_ack: AtomicBool::new(false),
                 opening_viewer: AtomicBool::new(false),
             });
 
@@ -670,9 +925,9 @@ pub fn run() {
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    if session_running(&handle) {
+                    if any_session_running(&handle) {
                         api.prevent_close();
-                        confirm_close(&handle);
+                        request_close(&handle);
                     }
                 }
             });
@@ -686,10 +941,8 @@ pub fn run() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            // Encerra o estúdio junto com a janela.
-            if let Some(state) = app.try_state::<AppState>() {
-                state.pty.lock().unwrap().take();
-            }
+            // Encerra o estúdio de todas as abas junto com a janela, sem deixar órfãos.
+            end_all_sessions(app);
         }
     });
 }
