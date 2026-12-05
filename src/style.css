@@ -95,28 +95,58 @@ body {
 /* Sem depender do hover: o "×" fica sempre visível na aba ativa e na aba com foco. */
 .ptab:hover .ptab-x, .ptab[aria-selected="true"] .ptab-x, .ptab:focus-within .ptab-x { visibility: visible; }
 
-/* Sinal de estado: um por aba. */
+/* Sinal de estado: um por aba e um por chat no seletor de conversas. */
 .sig { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
 .sig svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .sig i { display: block; width: 7px; height: 7px; border-radius: 50%; }
-.ptab[data-signal="idle"] .sig i { background: var(--surface1); }
-.ptab[data-signal="working"] .sig i { background: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
-.ptab[data-signal="done"] .sig i { background: var(--mauve); }
-.ptab[data-signal="exited"] .sig i { border: 1.5px solid var(--overlay0); width: 8px; height: 8px; }
-.ptab[data-signal="visual"] .sig { color: var(--green); }
-.ptab[data-signal="released"] .sig { color: var(--overlay0); }
-.ptab[data-signal="needs"] .sig b {
+:is(.ptab, .chat-item)[data-signal="idle"] .sig i { background: var(--surface1); }
+:is(.ptab, .chat-item)[data-signal="working"] .sig i { background: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
+:is(.ptab, .chat-item)[data-signal="done"] .sig i { background: var(--mauve); }
+:is(.ptab, .chat-item)[data-signal="exited"] .sig i { border: 1.5px solid var(--overlay0); width: 8px; height: 8px; }
+:is(.ptab, .chat-item)[data-signal="visual"] .sig { color: var(--green); }
+:is(.ptab, .chat-item)[data-signal="released"] .sig { color: var(--overlay0); }
+:is(.ptab, .chat-item)[data-signal="needs"] .sig b {
   width: 14px; height: 14px; border-radius: 50%; background: var(--yellow); color: var(--crust);
   font: 700 10px/14px var(--ui-font); text-align: center;
 }
 .ptab[data-signal="needs"] .ptab-name { color: var(--yellow); }
-.ptab[data-signal="crashed"] .sig b, .ptab[data-signal="missing"] .sig b {
+:is(.ptab, .chat-item)[data-signal="crashed"] .sig b, :is(.ptab, .chat-item)[data-signal="missing"] .sig b {
   width: 14px; height: 14px; border-radius: 50%; background: var(--red); color: var(--crust);
   font: 700 10px/14px var(--ui-font); text-align: center;
 }
 
+/* ---------- chats do projeto: seletor de conversas e "Novo chat" ---------- */
+#chat-bar { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; padding-left: 6px; border-left: 1px solid var(--surface0); }
+#chat-bar[hidden] { display: none; }
+#chat-btn { max-width: 280px; position: relative; }
+#chat-btn[aria-expanded="true"] { background: var(--surface0); color: var(--text); }
+#chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat-btn .chev { width: 10px; height: 10px; stroke-width: 1.6; }
+/* Outro chat do projeto pede atenção: um ponto no canto do ícone. */
+#chat-btn::after {
+  content: ""; position: absolute; left: 20px; top: 3px; width: 7px; height: 7px; border-radius: 50%;
+  border: 1.5px solid var(--mantle); display: none;
+}
+#chat-btn[data-signal="needs"]::after { display: block; background: var(--yellow); }
+#chat-btn[data-signal="visual"]::after { display: block; background: var(--green); }
+#chat-btn[data-signal="working"]::after { display: block; background: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
+#chat-btn[data-signal="done"]::after { display: block; background: var(--mauve); }
+
+#chat-menu .new-chat-item kbd { margin-left: auto; }
+.chat-item { gap: 8px; min-height: 32px; }
+.chat-item .mi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item .mi-when { flex: none; font-size: 11px; color: var(--overlay0); }
+.chat-item[data-signal="current"] { background: var(--base); }
+.chat-item[data-signal="current"] .sig i { background: var(--mauve); width: 8px; height: 8px; }
+.chat-item[data-signal="current"] .mi-when { color: var(--mauve); }
+.chat-item[data-signal="needs"] .mi-when { color: var(--yellow); }
+.chat-item[data-signal="working"] .mi-when { color: var(--blue); }
+.chat-item[data-signal="done"] .mi-when { color: var(--mauve); }
+.chat-item[data-signal="visual"] .mi-when { color: var(--green); }
+.chat-note { margin: 8px 10px 4px; font-size: 11px; color: var(--overlay0); }
+
 /* ---------- menu "+": abrir pasta e recentes ---------- */
-#menu {
+#menu, #chat-menu {
   position: fixed; z-index: 40; width: min(440px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 60px));
   overflow-y: auto; padding: 6px; border: 1px solid var(--surface1); border-radius: 10px;
   background: var(--mantle); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);

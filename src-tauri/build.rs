@@ -21,6 +21,7 @@ fn main() {
         "init",
         "tabs_save",
         "recent_list",
+        "chat_list",
         "pick_folder",
         "confirm",
         "set_title",

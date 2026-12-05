@@ -38,9 +38,11 @@ const $ = (id) => document.getElementById(id);
 const termHost = $("term-host");
 
 // ------------------------------------------------------------------ abas
-// Cada aba é um projeto com o seu estúdio (docs/ABAS.md). Continua rodando quando não está à vista;
-// parada por 10 min, ou além da única aba de fundo ociosa permitida, é solta (como o OhMyGame) e
-// volta à mesma conversa (--session <id>) quando o usuário a abre.
+// Cada aba é um projeto (docs/ABAS.md) com os seus chats (docs/CHATS.md). Cada chat aberto é uma
+// unidade em `tabs`, com o seu terminal e o seu estúdio, e continua rodando quando não está à
+// vista. Parada por 10 min, ou além da única unidade de fundo ociosa permitida, é solta (como o
+// OhMyGame): o chat à vista de um projeto volta à mesma conversa (--session <id>) ao ser aberto;
+// um chat de fundo sai da aba e continua salvo no seletor de conversas.
 
 /** Aba de fundo parada há tanto tempo é solta (OhMyGame, native-session.js IDLE_PROCESS_MS). */
 let IDLE_MS = 10 * 60_000;
@@ -52,11 +54,37 @@ const SWEEP_MS = 10_000;
 const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 5 * 60_000;
 
-const tabs = [];
-let active = null;
+const tabs = []; // unidades de chat (de todos os projetos)
+const projects = []; // abas da barra, na ordem: { id, folder, current, list, unseen }
+let active = null; // unidade à vista (o chat atual do projeto ativo)
 let nextTabId = 1;
-const titles = new Map(); // pasta → título da última conversa (lista de recentes)
+let nextProjectId = 1;
+const chatTitles = new Map(); // id da conversa → título (lido pelo chat_list)
 const metrics = []; // tempos de reabertura (lidos nos testes)
+
+function makeProject(folder) {
+  // list: conversas do disco (chat_list); unseen: chats de fundo que terminaram sem ser vistos e
+  // já saíram da aba.
+  return { id: `p${nextProjectId++}`, folder, current: null, list: null, unseen: new Set() };
+}
+function chatsOf(p) {
+  return tabs.filter((t) => t.project === p);
+}
+function chatName(t) {
+  if (!t) return "";
+  if (t.sessionId && chatTitles.has(t.sessionId)) return chatTitles.get(t.sessionId);
+  if (t.sessionId) return "Novo chat";
+  // Aberto com -c, antes de o pi informar o id (ele só informa depois que a conversa tem arquivo):
+  // é a conversa mais recente do projeto, ou uma nova se não houver nenhuma.
+  const list = t.project.list;
+  if (!list) return "Última conversa";
+  return list[0]?.title ?? "Novo chat";
+}
+// "projeto · chat" quando o projeto tem mais de um chat aberto.
+function unitLabel(t) {
+  const name = baseName(t.folder);
+  return chatsOf(t.project).length > 1 ? `${name} · ${chatName(t)}` : name;
+}
 
 function baseName(p) {
   return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
@@ -85,15 +113,17 @@ function emptySnap(tab) {
   return { tab: tab?.id ?? "", generation: tab?.gen ?? 0, session: false, sources: [], bgdesk: "off", control: null, problem: null, extra: [] };
 }
 
-function makeTab(folder, sessionId = null) {
+function makeTab(project, sessionId = null) {
   const el = document.createElement("div");
   el.className = "term-pane";
   el.hidden = true;
   termHost.appendChild(el);
   const tab = {
     id: `t${nextTabId++}`,
-    folder,
+    project,
+    folder: project.folder,
     sessionId,
+    exitCode: null,
     el,
     term: null,
     fit: null,
@@ -290,7 +320,8 @@ function copySelection(tab) {
   tab.term?.clearSelection();
 }
 
-// Atalhos de aba iguais aos do Windows Terminal; Ctrl+W e Ctrl+T continuam com o pi.
+// Atalhos de aba iguais aos do Windows Terminal; Ctrl+W e Ctrl+T continuam com o pi. Chats:
+// Ctrl+Shift+N (novo, livre no pi: app.session.new não tem tecla) e Ctrl+Shift+E (conversas).
 function tabShortcut(e) {
   if (!e.ctrlKey || e.altKey) return null;
   const k = e.key.toLowerCase();
@@ -298,11 +329,15 @@ function tabShortcut(e) {
   if (e.shiftKey && k === "t") return "menu";
   if (e.shiftKey && k === "w") return "close";
   if (e.shiftKey && k === "b") return "panel";
+  if (e.shiftKey && k === "n") return "newchat";
+  if (e.shiftKey && k === "e") return "chats";
   return null;
 }
 function runShortcut(action) {
   if (action === "next" || action === "prev") cycleTab(action === "next" ? 1 : -1);
   else if (action === "menu") openMenu();
+  else if (action === "newchat") newChat();
+  else if (action === "chats") openChatMenu();
   else if (action === "close" && active) closeTab(active);
   else if (action === "panel") togglePanel();
 }
@@ -425,6 +460,7 @@ listen("pty-exit", ({ payload }) => {
   tab.running = false;
   tab.starting = false;
   tab.exited = true;
+  tab.exitCode = payload.code ?? null;
   tab.piState = null;
   // Queda: terminou sozinho com erro, ou antes de o pi ficar pronto. /quit e Ctrl+D saem com 0 e
   // não contam. Uma queda reabre sozinha a mesma conversa, como o OhMyGame relança o host de
@@ -478,15 +514,22 @@ listen("pty-status", ({ payload }) => {
   }
   if (state === "working") tab.draft = false;
   if ((state === "done" || state === "error") && (tab !== active || document.hidden)) tab.unseen = true;
+  // Fim de turno: o título do chat pode ter aparecido (primeira mensagem ou /name).
+  if (state !== "working" && tab.piState === "working") queueChatRefresh(tab.project);
+  // Primeira mensagem de um chat novo: o arquivo e o título aparecem já no começo do turno.
+  if (state === "working" && tab.sessionId && !chatTitles.has(tab.sessionId)) queueChatRefresh(tab.project);
   tab.piState = state;
   renderAll();
 });
 
+// O pi informa a conversa em uso, também depois de /new e /resume dentro dele.
 listen("pty-session", ({ payload }) => {
   const tab = tabOf(payload);
   if (!tab || !payload.sessionId || tab.sessionId === payload.sessionId) return;
   tab.sessionId = payload.sessionId;
   saveTabs();
+  queueChatRefresh(tab.project);
+  renderAll();
 });
 
 // ---- ocupada e soltura
@@ -518,14 +561,30 @@ function release(tab) {
   disposeTerm(tab);
   tab.snap = emptySnap(tab);
   tab.panel = newPanelState();
+  // Chat de fundo solto sai da aba: a conversa continua no seletor (docs/CHATS.md).
+  if (tab !== tab.project.current) dropUnit(tab);
   renderTabs();
+}
+
+// Tira um chat da aba do projeto: encerra o estúdio dele (se houver) e descarta o terminal.
+function dropUnit(tab) {
+  if (!tabs.includes(tab)) return;
+  if (tab.unseen && tab.sessionId) tab.project.unseen.add(tab.sessionId);
+  tab.closing = true;
+  tab.gen++;
+  invoke("pty_close", { tab: tab.id }).catch(() => {});
+  disposeTerm(tab);
+  tab.el.remove();
+  tabs.splice(tabs.indexOf(tab), 1);
 }
 
 // Como o OhMyGame: a cada varredura e ao sair de uma aba. Aba ativa e aba ocupada nunca contam.
 function sweep() {
   const now = Date.now();
   const idle = [];
-  for (const t of tabs) {
+  for (const t of [...tabs]) {
+    // Chat de fundo que terminou normalmente (/quit) sai da aba; o terminal dele ocuparia memória.
+    if (!t.running && t !== active && t !== t.project.current && t.exited && t.exitCode === 0) dropUnit(t);
     if (!t.running) continue;
     if (t === active || busyReasons(t).length) {
       t.idleSince = null;
@@ -569,10 +628,27 @@ const SIG_HTML = {
   missing: "<b>×</b>",
 };
 
+// Sinal da aba do projeto: o do chat à vista, a não ser que um chat de fundo peça mais atenção.
+const SIG_ORDER = ["missing", "crashed", "needs", "visual", "working", "done", "released", "exited", "idle"];
+const BG_SIGNALS = new Set(["needs", "visual", "working", "done"]);
+const rank = (s) => SIG_ORDER.indexOf(s);
+function projectSignal(p) {
+  let best = p.current ? tabSignal(p.current) : ["idle", "Parada"];
+  for (const t of chatsOf(p)) {
+    if (t === p.current) continue;
+    const s = tabSignal(t);
+    if (BG_SIGNALS.has(s[0]) && rank(s[0]) < rank(best[0])) best = [s[0], `Chat “${chatName(t)}”: ${s[1]}`];
+  }
+  if (p.unseen.size && rank("done") < rank(best[0])) best = ["done", "Um chat terminou enquanto você estava em outro lugar"];
+  return best;
+}
+
 function renderTabs() {
   const bar = $("tabbar");
   const keep = new Map([...bar.children].map((el) => [el.dataset.tab, el]));
-  const els = tabs.map((t) => {
+  const activeProject = active?.project ?? null;
+  const els = projects.map((p) => {
+    const t = p;
     let el = keep.get(t.id);
     if (!el) {
       el = document.createElement("div");
@@ -584,22 +660,23 @@ function renderTabs() {
       const main = el.querySelector(".ptab-main");
       const x = el.querySelector(".ptab-x");
       for (const b of [main, x]) b.addEventListener("mousedown", (e) => e.button === 0 && e.preventDefault());
-      main.addEventListener("click", () => activate(tabs.find((v) => v.id === t.id)));
+      main.addEventListener("click", () => activate(projects.find((v) => v.id === t.id)?.current));
       x.addEventListener("click", (e) => {
         e.stopPropagation();
-        closeTab(tabs.find((v) => v.id === t.id));
+        closeProject(projects.find((v) => v.id === t.id));
       });
       // Clique do meio fecha, como nos navegadores e no Windows Terminal.
       el.addEventListener("auxclick", (e) => {
-        if (e.button === 1) closeTab(tabs.find((v) => v.id === t.id));
+        if (e.button === 1) closeProject(projects.find((v) => v.id === t.id));
       });
       el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
     }
-    const [signal, text] = tabSignal(t);
+    const [signal, text] = projectSignal(p);
     const name = baseName(t.folder);
+    const selected = p === activeProject;
     el.dataset.signal = signal;
-    el.setAttribute("aria-selected", String(t === active));
-    el.querySelector(".ptab-main").setAttribute("aria-selected", String(t === active));
+    el.setAttribute("aria-selected", String(selected));
+    el.querySelector(".ptab-main").setAttribute("aria-selected", String(selected));
     el.querySelector(".ptab-name").textContent = name;
     const sig = el.querySelector(".sig");
     const html = SIG_HTML[signal] || "<i></i>";
@@ -607,8 +684,15 @@ function renderTabs() {
       sig.innerHTML = html;
       sig.dataset.kind = signal;
     }
-    const title = titles.get(t.folder.toLowerCase());
-    el.querySelector(".ptab-main").title = [t.folder, title ? `Conversa: ${title}` : "", text].filter(Boolean).join("\n");
+    const open = chatsOf(p).length;
+    el.querySelector(".ptab-main").title = [
+      t.folder,
+      p.current ? `Conversa: ${chatName(p.current)}` : "",
+      open > 1 ? `${open} chats abertos` : "",
+      text,
+    ]
+      .filter(Boolean)
+      .join("\n");
     el.querySelector(".ptab-main").setAttribute("aria-label", `${name}: ${text}`);
     el.querySelector(".ptab-x").title = `Fechar a aba ${name} (Ctrl+Shift+W)`;
     el.querySelector(".ptab-x").setAttribute("aria-label", `Fechar a aba ${name}`);
@@ -617,8 +701,9 @@ function renderTabs() {
   bar.replaceChildren(...els);
   bar.querySelector('.ptab[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   // Só "precisa de você" é anunciado ao leitor de tela.
-  const needs = tabs.filter((t) => t !== active && tabSignal(t)[0] === "needs").map((t) => baseName(t.folder));
+  const needs = projects.filter((p) => p !== activeProject && projectSignal(p)[0] === "needs").map((p) => baseName(p.folder));
   $("tabbar").setAttribute("aria-description", needs.length ? `Precisa de você: ${needs.join(", ")}` : "");
+  renderChatBar();
 }
 
 function renderOverlay() {
@@ -628,7 +713,7 @@ function renderOverlay() {
   if (t?.missing) state = ["A pasta não existe mais", t.folder, false, false, true];
   else if (t?.error && !t.running) state = ["Não consegui abrir o estúdio", t.error, false, true, true];
   else if (t?.crashed && !t.running) state = ["O estúdio desta aba caiu", `Ele caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho para não repetir o erro sem fim.`, false, true, true];
-  else if (t?.starting && t.resumeAt) state = ["Continuando a conversa…", baseName(t.folder), true, false, false];
+  else if (t?.starting && t.resumeAt) state = ["Continuando a conversa…", `${baseName(t.folder)} · ${chatName(t)}`, true, false, false];
   ov.hidden = !state;
   if (!state) return;
   const [title, text, spin, retry, close] = state;
@@ -646,10 +731,11 @@ function renderAll() {
   renderPanel();
 }
 
+// Uma entrada por projeto, com o chat que estava à vista nele (os de fundo ficam no seletor).
 function saveTabs() {
   invoke("tabs_save", {
-    tabs: tabs.map((t) => ({ folder: t.folder, sessionId: t.sessionId ?? null })),
-    active: Math.max(0, tabs.indexOf(active)),
+    tabs: projects.map((p) => ({ folder: p.folder, sessionId: p.current?.sessionId ?? null })),
+    active: Math.max(0, projects.indexOf(active?.project)),
   }).catch(() => {});
 }
 
@@ -657,10 +743,14 @@ function saveTabs() {
 function activate(tab) {
   if (!tab) return;
   closeMenu();
+  if (chatMenuProject && chatMenuProject !== tab.project) closeChatMenu();
   const prev = active;
   if (prev && prev !== tab) prev.el.hidden = true;
   active = tab;
+  tab.project.current = tab;
   tab.unseen = false;
+  if (tab.sessionId) tab.project.unseen.delete(tab.sessionId);
+  if (prev?.project !== tab.project || !tab.project.list) refreshChats(tab.project);
   tab.el.hidden = false;
   $("welcome").hidden = true;
   ps = tab.panel;
@@ -688,46 +778,101 @@ function activate(tab) {
 }
 
 function cycleTab(dir) {
-  if (tabs.length < 2 || !active) return;
-  const i = tabs.indexOf(active);
-  activate(tabs[(i + dir + tabs.length) % tabs.length]);
+  if (projects.length < 2 || !active) return;
+  const i = projects.indexOf(active.project);
+  activate(projects[(i + dir + projects.length) % projects.length].current);
 }
 
 function openProject(folder) {
-  const open = tabs.find((t) => sameFolder(t.folder, folder));
-  // Uma aba por pasta: duas abas no mesmo projeto gravariam na mesma conversa.
-  if (open) return activate(open);
-  const tab = makeTab(folder, null);
+  const open = projects.find((p) => sameFolder(p.folder, folder));
+  // Uma aba por pasta; os outros chats do projeto ficam no seletor de conversas.
+  if (open) return activate(open.current);
+  const project = makeProject(folder);
+  const tab = makeTab(project, null);
+  projects.push(project);
   tabs.push(tab);
   activate(tab);
   if (!tab.term && !tab.running) startSession(tab);
 }
 
-async function closeTab(tab) {
-  if (!tab || !tabs.includes(tab)) return;
-  const reasons = busyReasons(tab);
-  if (reasons.length) {
-    const name = baseName(tab.folder);
+// ---- chats do projeto (docs/CHATS.md)
+// Chat novo: o id nasce aqui e o estúdio abre com --session-id <id> (o arquivo só aparece depois
+// da primeira mensagem). O chat anterior continua rodando; parado, é solto pela varredura.
+function newChat(project = active?.project) {
+  if (!project || project.current?.missing) return;
+  closeChatMenu();
+  const tab = makeTab(project, crypto.randomUUID());
+  tabs.push(tab);
+  activate(tab);
+  startSession(tab);
+}
+
+// Abre uma conversa do seletor: a unidade dela, se estiver aberta; senão volta à conversa.
+function openChat(project, sessionId) {
+  closeChatMenu();
+  const open = chatsOf(project).find((t) => t.sessionId === sessionId);
+  if (open) return activate(open);
+  const tab = makeTab(project, sessionId);
+  tab.released = true; // activate liga o estúdio na mesma conversa
+  tabs.push(tab);
+  activate(tab);
+}
+
+const chatRefreshTimers = new Map();
+async function refreshChats(project) {
+  const list = await invoke("chat_list", { folder: project.folder }).catch(() => null);
+  if (!list || !projects.includes(project)) return;
+  project.list = list;
+  for (const c of list) if (c.title) chatTitles.set(c.id, c.title);
+  renderTabs();
+  if (chatMenuProject === project) renderChatMenu();
+}
+function queueChatRefresh(project) {
+  if (!project) return;
+  clearTimeout(chatRefreshTimers.get(project.id));
+  chatRefreshTimers.set(
+    project.id,
+    setTimeout(() => {
+      chatRefreshTimers.delete(project.id);
+      refreshChats(project);
+    }, 1500),
+  );
+}
+
+function closeTab(tab) {
+  if (tab) closeProject(tab.project);
+}
+
+// Fechar a aba do projeto encerra todos os chats dele; pergunta antes se algum estiver ocupado.
+async function closeProject(project) {
+  if (!project || !projects.includes(project)) return;
+  const busy = chatsOf(project)
+    .map((t) => [t, busyReasons(t)])
+    .filter(([, r]) => r.length);
+  if (busy.length) {
+    const name = baseName(project.folder);
+    const what =
+      busy.length === 1 && chatsOf(project).length === 1
+        ? `Em “${name}”, ${busy[0][1].join(", ")}.`
+        : `Em “${name}”:\n\n${busy.map(([t, r]) => `• ${chatName(t)}: ${r.join(", ")}`).join("\n")}`;
     const ok = await invoke("confirm", {
       title: "Fechar a aba",
-      message: `Em “${name}”, ${reasons.join(", ")}.\n\nFechar a aba encerra o estúdio dela. A conversa fica salva.`,
+      message: `${what}\n\nFechar a aba encerra os estúdios dela. As conversas ficam salvas.`,
       ok: "Fechar a aba",
       cancel: "Cancelar",
     }).catch(() => false);
     if (!ok) return active?.term?.focus();
-    if (!tabs.includes(tab)) return;
+    if (!projects.includes(project)) return;
   }
-  tab.closing = true;
-  tab.gen++;
-  invoke("pty_close", { tab: tab.id }).catch(() => {});
-  disposeTerm(tab);
-  tab.el.remove();
-  const i = tabs.indexOf(tab);
-  tabs.splice(i, 1);
-  if (active === tab) {
-    active = null;
-    const next = tabs[i] || tabs[i - 1];
-    if (next) activate(next);
+  const wasActive = active?.project === project;
+  if (wasActive) active = null;
+  for (const t of chatsOf(project)) dropUnit(t);
+  if (chatMenuProject === project) closeChatMenu();
+  const i = projects.indexOf(project);
+  projects.splice(i, 1);
+  if (wasActive) {
+    const next = projects[i] || projects[i - 1];
+    if (next) activate(next.current);
     else showWelcome();
   }
   saveTabs();
@@ -739,7 +884,7 @@ listen("close-requested", async () => {
   invoke("close_ack").catch(() => {});
   const busy = tabs.map((t) => [t, busyReasons(t)]).filter(([, r]) => r.length);
   if (!busy.length) return invoke("app_exit").catch(() => {});
-  const lines = busy.map(([t, r]) => `• ${baseName(t.folder)}: ${r.join(", ")}`).join("\n");
+  const lines = busy.map(([t, r]) => `• ${unitLabel(t)}: ${r.join(", ")}`).join("\n");
   const ok = await invoke("confirm", {
     title: "Fechar o Estúdio",
     message: `Há trabalho em andamento:\n\n${lines}\n\nFechar a janela encerra os estúdios. As conversas ficam salvas e as abas voltam ao reabrir.`,
@@ -779,8 +924,6 @@ function agoText(seconds) {
 async function fillRecents(box) {
   const items = box.querySelector(".recent-items");
   const list = await invoke("recent_list").catch(() => []);
-  for (const r of list) if (r.title) titles.set(r.folder.toLowerCase(), r.title);
-  renderTabs();
   box.hidden = !list.length && box.id === "welcome-recent";
   if (!list.length) {
     items.innerHTML = '<p class="recent-empty">Nenhum projeto aberto ainda.</p>';
@@ -791,7 +934,7 @@ async function fillRecents(box) {
       const b = document.createElement("button");
       b.className = "menu-item recent";
       b.setAttribute("role", "menuitem");
-      const open = tabs.some((t) => sameFolder(t.folder, r.folder));
+      const open = projects.some((p) => sameFolder(p.folder, r.folder));
       const when = open ? "aberta" : r.lastMs ? agoText((Date.now() - r.lastMs) / 1000) : "";
       b.innerHTML = '<span class="mi-top"><span class="mi-name"></span><span class="mi-when"></span></span><span class="mi-sub"></span><span class="mi-path"></span>';
       b.querySelector(".mi-name").textContent = r.name;
@@ -828,21 +971,143 @@ function closeMenu(refocus = false) {
   $("new-tab").setAttribute("aria-expanded", "false");
   if (refocus) active?.term?.focus();
 }
-$("menu").addEventListener("keydown", (e) => {
-  const items = [...$("menu").querySelectorAll(".menu-item:not(:disabled)")];
-  const i = items.indexOf(document.activeElement);
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closeMenu(true);
-  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const n = items.length;
-    items[(i + (e.key === "ArrowDown" ? 1 : -1) + n) % n]?.focus();
-  }
-});
+// Setas e Esc nos dois menus ("+" e conversas).
+function menuKeys(menu, close) {
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll(".menu-item:not(:disabled)")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = items.length;
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + n) % n]?.focus();
+    }
+  });
+}
+menuKeys($("menu"), closeMenu);
+menuKeys($("chat-menu"), closeChatMenu);
 document.addEventListener("mousedown", (e) => {
   if (!$("menu").hidden && !$("menu").contains(e.target) && !$("new-tab").contains(e.target)) closeMenu();
+  if (!$("chat-menu").hidden && !$("chat-menu").contains(e.target) && !$("chat-btn").contains(e.target)) closeChatMenu();
 });
+
+// ---- seletor de conversas do projeto ativo (docs/CHATS.md)
+// O botão mostra o chat à vista e acende quando outro chat do projeto pede atenção.
+function renderChatBar() {
+  const p = active?.project;
+  $("chat-bar").hidden = !p;
+  if (!p) return;
+  const name = chatName(active);
+  $("chat-title").textContent = name;
+  const others = chatsOf(p).filter((t) => t !== active).map((t) => tabSignal(t)[0]);
+  let sig = ["needs", "visual", "working", "done"].find((s) => others.includes(s)) ?? "";
+  if (!sig && p.unseen.size) sig = "done";
+  const btn = $("chat-btn");
+  btn.dataset.signal = sig;
+  const hint = { needs: "Outro chat precisa de você", visual: "Outro chat está com um teste visual", working: "Outro chat está trabalhando", done: "Outro chat terminou" }[sig];
+  btn.title = [`Conversa: ${name}`, hint, "Conversas deste projeto (Ctrl+Shift+E)"].filter(Boolean).join("\n");
+  btn.setAttribute("aria-label", `Conversa: ${name}${hint ? `. ${hint}` : ""}. Trocar de conversa`);
+  $("new-chat").disabled = !!active.missing;
+  if (chatMenuProject) renderChatMenu(); // estados ao vivo na lista aberta (só redesenha se mudou)
+}
+
+const CHAT_STATE = {
+  needs: "precisa de você",
+  visual: "teste visual",
+  working: "trabalhando",
+  done: "terminou",
+  idle: "aberta",
+  released: "solta",
+  exited: "terminou",
+  crashed: "caiu",
+  missing: "sem pasta",
+};
+
+let chatMenuProject = null;
+function openChatMenu() {
+  const p = active?.project;
+  if (!p) return;
+  if (!$("chat-menu").hidden) return closeChatMenu(true);
+  closeMenu();
+  chatMenuProject = p;
+  const menu = $("chat-menu");
+  const r = $("chat-btn").getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 448))}px`;
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.hidden = false;
+  $("chat-btn").setAttribute("aria-expanded", "true");
+  renderChatMenu();
+  menu.querySelector(".new-chat-item").focus();
+  refreshChats(p);
+}
+function closeChatMenu(refocus = false) {
+  if ($("chat-menu").hidden) return;
+  $("chat-menu").hidden = true;
+  chatMenuProject = null;
+  $("chat-btn").setAttribute("aria-expanded", "false");
+  if (refocus) active?.term?.focus();
+}
+
+// Chats abertos sem arquivo ainda (novos) primeiro; depois as conversas do disco, mais recentes antes.
+function renderChatMenu() {
+  const p = chatMenuProject;
+  if (!p) return;
+  const menu = $("chat-menu");
+  const focused = [...menu.querySelectorAll(".menu-item")].indexOf(document.activeElement);
+  $("chat-menu-title").textContent = `Conversas · ${baseName(p.folder)}`;
+  const live = chatsOf(p);
+  const list = p.list ?? [];
+  const onDisk = new Set(list.map((c) => c.id));
+  const rows = [
+    ...live.filter((t) => !t.sessionId || !onDisk.has(t.sessionId)).map((t) => ({ unit: t, id: t.sessionId, title: chatName(t), lastMs: null })),
+    ...list.map((c) => ({ unit: live.find((t) => t.sessionId === c.id), id: c.id, title: c.title || "Sem mensagens ainda", lastMs: c.lastMs })),
+  ];
+  const items = menu.querySelector(".chat-items");
+  // Nada mudou: os botões ficam (um refresh no meio de um clique não o perde).
+  const key = JSON.stringify([!!p.list, active?.id, rows.map((r) => [r.unit?.id, r.id, r.title, r.unit ? tabSignal(r.unit)[0] : p.unseen.has(r.id), r.lastMs && Math.floor((Date.now() - r.lastMs) / 60000)])]);
+  if (items.dataset.key === key) return;
+  items.dataset.key = key;
+  if (!rows.length) {
+    items.innerHTML = `<p class="recent-empty">${p.list ? "Nenhuma conversa salva ainda." : "Lendo as conversas…"}</p>`;
+  } else {
+    items.replaceChildren(
+      ...rows.map((row) => {
+        const b = document.createElement("button");
+        b.className = "menu-item chat-item";
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(row.unit === active));
+        b.innerHTML = '<span class="sig"></span><span class="mi-name"></span><span class="mi-when"></span>';
+        let signal = "";
+        let when;
+        if (row.unit === active) when = "à vista";
+        else if (row.unit) {
+          signal = tabSignal(row.unit)[0];
+          when = CHAT_STATE[signal] ?? "aberta";
+        } else if (row.id && p.unseen.has(row.id)) {
+          signal = "done";
+          when = "terminou";
+        } else when = row.lastMs ? agoText((Date.now() - row.lastMs) / 1000) : "";
+        b.dataset.signal = row.unit === active ? "current" : signal;
+        b.querySelector(".sig").innerHTML = SIG_HTML[signal] || "<i></i>";
+        b.querySelector(".mi-name").textContent = row.title;
+        b.querySelector(".mi-when").textContent = when;
+        b.title = row.title;
+        b.addEventListener("mousedown", (e) => e.preventDefault());
+        b.addEventListener("click", () => {
+          if (row.unit) {
+            closeChatMenu();
+            activate(row.unit);
+          } else openChat(p, row.id);
+        });
+        return b;
+      }),
+    );
+  }
+  if (focused >= 0) menu.querySelectorAll(".menu-item")[focused]?.focus();
+}
+$("chat-menu").querySelector(".new-chat-item").addEventListener("click", () => newChat(chatMenuProject ?? undefined));
 $("menu").querySelector(".open-folder").addEventListener("click", () => {
   closeMenu();
   chooseFolder();
@@ -1436,6 +1701,8 @@ for (const b of document.querySelectorAll("#panel button")) b.addEventListener("
 for (const b of document.querySelectorAll(".bar-btn")) b.addEventListener("mousedown", (e) => e.preventDefault());
 $("panel-btn").addEventListener("click", () => togglePanel());
 $("new-tab").addEventListener("click", () => openMenu());
+$("chat-btn").addEventListener("click", () => openChatMenu());
+$("new-chat").addEventListener("click", () => newChat());
 $("welcome-btn").addEventListener("click", chooseFolder);
 window.addEventListener("keydown", (e) => {
   // Fora do terminal (menu, tela inicial, painel): os mesmos atalhos. A tecla que veio de um
@@ -1476,8 +1743,11 @@ function watchAtlas(term, webgl) {
 globalThis.__TEST_BRIDGE__ = {
   snapshot: () => ({
     active: active?.id ?? null,
+    projects: projects.map((p) => ({ id: p.id, folder: p.folder, current: p.current?.id ?? null, chats: chatsOf(p).map((t) => t.id), listed: p.list?.length ?? null, signal: projectSignal(p)[0] })),
     tabs: tabs.map((t) => ({
       id: t.id,
+      project: t.project.id,
+      chat: chatName(t),
       folder: t.folder,
       sessionId: t.sessionId,
       running: t.running,
@@ -1520,13 +1790,17 @@ async function boot() {
   // As abas voltam todas, na mesma ordem (decisão de produto 2). Só a ativa liga o estúdio; as
   // outras voltam soltas e ligam ao serem abertas, na mesma conversa (--session <id>).
   for (const t of info.tabs) {
-    const tab = makeTab(t.folder, t.sessionId);
+    if (projects.some((p) => sameFolder(p.folder, t.folder))) continue;
+    const project = makeProject(t.folder);
+    const tab = makeTab(project, t.sessionId);
+    project.current = tab;
     tab.released = t.folderOk;
     tab.missing = !t.folderOk;
+    projects.push(project);
     tabs.push(tab);
   }
   fillRecents($("menu").querySelector(".recent-list"));
-  if (tabs.length) activate(tabs[Math.min(info.activeTab, tabs.length - 1)]);
+  if (projects.length) activate(projects[Math.min(info.activeTab, projects.length - 1)].current);
   else showWelcome();
   invoke("panel_state").then((list) => list.forEach((s) => onSnapshot(s)), () => {});
 }

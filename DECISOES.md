@@ -208,6 +208,20 @@ A análise, as medições e o desenho estão em [docs/ABAS.md](docs/ABAS.md). As
 - **As abas vão para o `config.json`** (pasta e id da conversa, na ordem, com a ativa) a cada mudança, e não só ao sair. Assim um crash do app também não perde as abas.
 - **Uma aba restaurada cuja pasta sumiu** volta com o "×" vermelho e o cartão "A pasta não existe mais", com "Fechar a aba".
 
+## Chats do projeto
+
+Vários chats no mesmo projeto, com troca fácil e soltura de memória como a do OhMyGame. A análise do OhMyGame e o modelo estão em [docs/CHATS.md](docs/CHATS.md).
+
+- **Uma aba por projeto. Cada chat aberto é uma unidade** (`tabs` no JS), com o seu terminal, a sua PTY e o seu painel. O projeto (`projects`) guarda a ordem da barra e o chat à vista (`current`). O Rust e o painel continuam vendo só unidades: nada mudou em `fontes.rs`.
+- **Seletor de conversas** ("💬 Título ▾", Ctrl+Shift+E) e **Novo chat** (Ctrl+Shift+N), ao lado do "+". O `app.session.new` do pi não tem tecla padrão. O Ctrl+Shift+O, que o pi usa na árvore, ficou de fora.
+- **A lista vem do disco**, pelo `chat_list`: os 40 `.jsonl` mais recentes da pasta de sessões, com o id tirado do nome do arquivo e o título lido em 64 KB do começo e do fim, como no OhMyGame. Ela é lida ao abrir o seletor, ao trocar de projeto, no começo do primeiro turno de um chat e no fim de cada turno, com 1,5 s de espera entre leituras.
+- **Sinais:** a aba do projeto mostra o sinal do chat à vista, a não ser que um chat de fundo esteja em precisa de você, teste visual, trabalhando ou terminou. O botão do seletor ganha um ponto com a cor desse estado. Na lista, cada chat aberto mostra o estado dele.
+- **Soltura:** as mesmas regras, agora contando chats: a unidade à vista e as ocupadas ficam, e fica no máximo 1 ociosa de fundo, por até 10 min. **Um chat de fundo solto sai da aba**, e a conversa fica na lista. Se ele tinha terminado sem ser visto, o projeto guarda o id e a lista mostra "terminou". Um chat de fundo que saiu com código 0 (/quit) também sai, para não segurar o terminal.
+- **Chat novo:** o id nasce no app (`crypto.randomUUID()`), e o estúdio abre com `--session-id <id>`. Ao retomar, `pty_start` procura `*_<id>.jsonl`. Se o arquivo existe, usa `--session`. Se não existe (chat vazio que foi solto), usa `--session-id`, que cria a conversa com o mesmo id. Assim o pi não sai com "No session found", o que contaria como queda.
+- **`-c` sem id ainda:** o pi só informa o id (OSC 7577) depois que a conversa tem arquivo. Até lá, o nome mostrado é o título da conversa mais recente do projeto, ou "Novo chat" se não houver nenhuma.
+- **Fechar a aba** encerra todos os chats do projeto. Se algum estiver ocupado, o diálogo lista cada um com o motivo. Fechar a janela usa "projeto · chat" quando o projeto tem mais de um chat aberto.
+- **`config.json` não mudou de formato:** uma entrada por projeto, com o chat à vista.
+
 ## Pasta do projeto
 
 - **Substituído pelas abas** (seção "Abas de projeto"). O que continua: o seletor é o diálogo do sistema; nesta máquina, quem responde é o rustyfiles, que demora alguns segundos para abrir, então o botão mostra "Abrindo o seletor de pasta…". O seletor abre na pasta do projeto mais recente.
@@ -248,6 +262,8 @@ Das abas (TAREFA-ABAS.md). As decisões 1 a 3 da tarefa continuam valendo: ao ab
 10. **Reabrir o app:** todas as abas voltam, na mesma ordem. Só a ativa liga o estúdio; as outras voltam soltas e ligam ao serem abertas.
 11. **Limite de abas:** nenhum. A barra rola quando as abas não cabem.
 12. **Conversa exata:** uma aba solta, restaurada ou que caiu reabre a conversa exata com `estudio.cmd --session <id>`, usando o id que o pi informou (OSC 7577). **Isto substitui a decisão 1 da tarefa nesse caso.** O `-c` continua para abrir um projeto pelo seletor ou pelos recentes, e também quando a aba ainda não tem id (uma conversa nova, antes da primeira mensagem).
+
+13. **Vários chats no mesmo projeto:** ficam dentro da aba do projeto, com um seletor de conversas e "Novo chat", como no OhMyGame. Cada chat não vira uma aba. Trocar de chat não interrompe o anterior. A escolha foi do Jean.
 
 ## Achados das revisões que ficaram de fora (e por quê)
 
