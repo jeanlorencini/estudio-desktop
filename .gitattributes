@@ -1,0 +1,3 @@
+# Preserve a cópia dos textos adaptados (incluindo os originais em CRLF).
+perfil/skills/** -text whitespace=cr-at-eol
+perfil/estudio.cmd text eol=crlf
