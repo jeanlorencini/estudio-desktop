@@ -1,0 +1,8 @@
+{
+  "defaultProvider": "cliproxy",
+  "defaultModel": "claude-opus-5-5",
+  "defaultThinkingLevel": "medium",
+  "enabledModels": ["**"],
+  "defaultTools": ["read", "bash", "edit", "write", "grep", "find", "ls"],
+  "quietStartup": "header"
+}

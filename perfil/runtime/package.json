@@ -1,0 +1,14 @@
+{
+  "name": "estudio-perfil-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@colbymchenry/codegraph": "1.6.2",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@playwright/mcp": "0.0.86",
+    "@tmustier/pi-session-hud": "0.9.0"
+  }
+}
