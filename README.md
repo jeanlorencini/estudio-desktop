@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="#por-que-o-estúdio">Por que o Estúdio</a> ·
   <a href="#começar">Começar</a> ·
   <a href="#o-que-ele-faz">O que ele faz</a> ·
   <a href="#como-funciona">Como funciona</a> ·
@@ -18,6 +19,50 @@
   <br>
   <sub>Captura real: pedimos ao agente que testasse uma página de pedidos. Ele clicou pelo Playwright, conferiu o total e, ao lado, o painel mostrou a mesma página.</sub>
 </p>
+
+## Por que o Estúdio
+
+O modelo pode ser o mesmo que você usa no Claude Code ou no Codex. A diferença está no **método que vem junto em toda conversa** e na decisão de usar **um agente bem equipado em vez de uma fábrica de agentes**.
+
+### O que o agente faz sem você precisar pedir
+
+Usando o Claude Code ou o Codex sem instruções próprias, cada item abaixo depende de você lembrar de pedir. No Estúdio, eles estão no [prompt do perfil](perfil/prompt.md) e nas [skills](perfil/skills) e valem em toda conversa:
+
+| Regra | Como o Estúdio trabalha |
+| --- | --- |
+| **Teste de verdade** | Usa o app com entrada real e capturas de tela, porque "um build que passa não é um teste". Testa apps web pelo Playwright e apps Windows pelo BgDesk, numa área oculta que não toma a sua tela |
+| **Final honesto** | Termina com o que mudou, o que foi verificado e **o que ficou sem verificar** |
+| **Projeto novo completo** | Entrega documento de design, direção visual, arte integrada e o fluxo principal funcionando e testado, não um esboço |
+| **Projeto existente preservado** | Faz a menor mudança confiável, sem desfazer o que você mudou. Antes de editar, mapeia com o CodeGraph quem usa o código afetado |
+| **Design e usabilidade** | Envia o `docs/DESIGN.md` junto com cada mensagem e revisa as telas pelas heurísticas de Nielsen e pelos princípios de Norman |
+| **Contexto enxuto** | Mostra as skills de JavaScript, Rust, Python ou C++ só quando o projeto tem os arquivos delas |
+| **Feito para Windows** | Sobe servidores numa porta livre e os encerra pelo PID e pela hora de início, sem derrubar outro processo |
+
+O método foi adaptado do OhMyGame, que cria jogos completos a partir de uma ideia curta. As mudanças relevantes no prompt e nas skills passam por uma [prova pareada](scripts/prova/LEIAME.md): mesmo modelo, mesmas tarefas e checagens ocultas, antes e depois.
+
+### Um agente, não uma fábrica
+
+Testamos isso antes de decidir. Numa prova interna em dezembro de 2026, três tickets reais foram resolvidos por um agente só e por fluxos com mais agentes (orquestrador, implementador e revisor com Codex). A qualidade foi medida por testes ocultos que nenhum agente via.
+
+<p align="center">
+  <img src="./assets/readme/um-agente.svg" width="100%" alt="Prova interna com 3 tickets: o agente único passou em 60 de 81 testes ocultos, custou US$ 5,40 e levou 19,7 minutos; o fluxo com orquestrador, implementador e revisor passou em 62 de 81, custou US$ 13,62 mais o Codex e levou 93,9 minutos">
+</p>
+
+- Os 2 testes a mais do fluxo orquestrado provavelmente são ruído. No mesmo ticket, um modelo menor rodando sozinho passou em mais testes que o maior.
+- O fluxo orquestrado seguiu o processo pedido em só 2 das 3 execuções. Numa, pulou a revisão e fez um commit proibido.
+- Dois fluxos intermediários (testes antes da implementação; plano, revisão e ajuste) custaram de 1,5 a 2,1 vezes mais no primeiro ticket, sem ganho de qualidade.
+
+Foi uma execução por fluxo em cada ticket, então a variância não foi medida. Os resultados batem com a pesquisa publicada:
+
+| Estudo | O que encontrou |
+| --- | --- |
+| [When Are Parallel Subagents Effective for Coding?](https://arxiv.org/abs/2611.33893) (Lyu et al., 2026) | Em tarefas sorteadas, subagentes paralelos subiram a taxa de testes ocultos em só 1 a 5 pontos, com custo até **3,8×** maior. **Uma frase pedindo ao agente único que se conferisse** (sondar antes o programa de referência) **recuperou a maior parte do ganho**, por uma fração do custo. Uma replicação menor com Opus 5.5 no Claude Code mostrou padrões parecidos |
+| [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) (Google Research e DeepMind) | Em 260 configurações, o efeito de vários agentes foi de **+80,8%** em tarefas decomponíveis a **−70%** em planejamento sequencial. Tarefas com muitas ferramentas sofreram com o custo de coordenação |
+| [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (Anthropic, 2026) | Em várias implantações, **um agente com skills** frequentemente superou o desenho com subagentes em qualidade, muitas vezes com menos custo e latência |
+| [Single-Agent versus Multi-Agent LLM Systems for Automated Programming](https://liang-y-yu.github.io/publication/2025-10-01-paper-title-number-10) (Yu et al., 2025, submetido) | Em 133 problemas, o agente único acertou 98,50% e o sistema com vários agentes 97,74%, que levou **4×** mais tempo |
+| [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Mais de 1.600 execuções de 7 frameworks revelaram 14 modos de falha, entre eles desalinhamento entre agentes e verificação falha da entrega |
+
+Por isso o Estúdio segue a regra **um agente primeiro, vários quando compensa**. O agente principal planeja, implementa e verifica com contexto único, e a verificação que o primeiro estudo mostrou valer quase tanto quanto os subagentes já vem no prompt. Subagentes continuam disponíveis: os juízes de usabilidade e as revisões independentes rodam quando você pede ou quando a tarefa comprovadamente se divide.
 
 ## O que ele faz
 
