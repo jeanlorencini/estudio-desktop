@@ -1,0 +1,1 @@
+O campo `texto` das notas ficou com um nome confuso. Renomeie para `titulo` no código todo.

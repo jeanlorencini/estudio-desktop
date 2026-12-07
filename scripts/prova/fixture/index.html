@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notas</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <h1>Notas</h1>
+      <form id="nova" class="nova">
+        <input id="texto" name="texto" autocomplete="off" placeholder="Comprar pão #mercado" />
+        <button id="adicionar" type="submit" aria-label="Adicionar nota"></button>
+      </form>
+      <input id="busca" type="search" />
+      <ul id="lista" class="lista"></ul>
+      <p id="vazio" class="vazio" hidden></p>
+    </main>
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>

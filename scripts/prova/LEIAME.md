@@ -1,0 +1,14 @@
+# Prova de instruções e skills
+
+Avaliação pareada, com o mesmo modelo e um perfil isolado, de uma mudança no `prompt.md` ou nas skills do Estúdio.
+
+0. Uma vez, ou quando o perfil mudar: `base/` com uma cópia de `%USERPROFILE%\.pi-estudio` (`skills/`, `extensions/`, `minhas-instrucoes.md` e `agent/` com `settings.json`, `models.json`, `auth.json`, `agents/` e um `mcp.json` sem o BgDesk). O runner avisa quando ela fica para trás. `base/`, `variantes/` e `lotes/` não vão para o git.
+1. `variantes/<nome>/prompt.md` (e `skills/`, se a mudança for numa skill). `variantes/atual/prompt.md` é uma cópia do prompt instalado.
+2. `./rodar.sh <lote> <repetições> atual,<nome> T3 T4 ...`: roda em sequência, alternando as variantes. **Nunca rode dois lotes ao mesmo tempo.** Para retomar, repita o mesmo comando; ele pula o que já existe.
+3. `python analisar.py lotes/<lote>`: tokens, tempo, turnos, skills lidas, MCP usado, falhas de comando de servidor, `npm test`/build e a checagem oculta de cada tarefa. Use `--filtro` para um subconjunto.
+4. Navegador: `./servir.sh up <lote>` e cole o mapa em `navegador.js` no Playwright MCP. Depois, `./servir.sh down <lote>`.
+
+- **Tarefas:** `tarefas/T*.txt`, com checagem em `T*.check.mjs`. Uma tarefa cujo resultado você já viu serve para desenvolver, não para decidir.
+- **Reservadas:** ponha em `reservadas/` (mesmo formato) tarefas que só rodam na decisão final, com `reservadas/R1`. Depois de vistas, passam para `tarefas/`.
+- **Aprovação:** registre no `DECISOES.md` o hash que o analisador mostra para a variante aprovada. Para conferir o que está instalado, copie o `prompt.md` (e `skills/`) para uma pasta vazia e rode `find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16`.
+- **Variáveis:** `BASE` (padrão `base/`), `PI`, `MODELO` e `ESFORCO`.

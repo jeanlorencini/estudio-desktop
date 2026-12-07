@@ -1,0 +1,1 @@
+Mostre em cada nota há quanto tempo ela foi criada, tipo "há 5 min".

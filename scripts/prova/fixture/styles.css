@@ -1,0 +1,26 @@
+:root {
+  --fundo: #f6f1e7;
+  --papel: #fffdf8;
+  --tinta: #2b2620;
+  --suave: #8a7f70;
+  --destaque: #c2562b;
+  font-family: "Iowan Old Style", Georgia, serif;
+  color: var(--tinta);
+  background: var(--fundo);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 2rem; margin: 0 0 1rem; }
+.nova { display: flex; gap: .5rem; }
+.nova input, #busca { flex: 1; font: inherit; padding: .7rem .8rem; border: 1px solid #d9cfbf; border-radius: .5rem; background: var(--papel); }
+#busca { width: 100%; margin: .75rem 0; }
+button { font: inherit; border: 0; border-radius: .5rem; padding: .7rem 1rem; background: var(--destaque); color: #fff; cursor: pointer; }
+button:active { transform: translateY(1px); }
+.lista { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.note { display: flex; align-items: center; gap: .5rem; padding: .7rem .8rem; background: var(--papel); border-radius: .5rem; box-shadow: 0 1px 0 #e4dacb; }
+.note label { flex: 1; display: flex; gap: .5rem; align-items: center; }
+.note.done .texto { text-decoration: line-through; color: var(--suave); }
+.tag { font-size: .8rem; color: var(--destaque); margin-left: .25rem; }
+.remove { background: transparent; color: var(--suave); padding: .2rem .5rem; font-size: 1.2rem; }
+.vazio { color: var(--suave); text-align: center; }
