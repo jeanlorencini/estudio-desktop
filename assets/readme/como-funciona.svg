@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
-  <title id="title">Como o Estúdio Desktop funciona</title>
-  <desc id="desc">Quatro etapas: você abre uma pasta numa aba; a aba roda o estudio.cmd num terminal real; o Pi trabalha com o perfil do Estúdio e testa pelo Playwright ou pelo BgDesk; o painel mostra essa tela ao vivo e avisa quando o agente precisa de você.</desc>
+  <title id="title">How Estúdio Desktop works</title>
+  <desc id="desc">Four steps: you open a folder in a tab; the tab runs estudio.cmd in a real terminal; Pi works with the Estúdio profile and tests through Playwright or BgDesk; the panel shows that screen live and tells you when the agent needs you.</desc>
 
   <rect width="1200" height="360" rx="24" fill="#11111b"/>
   <rect x="1" y="1" width="1198" height="358" rx="23" fill="none" stroke="#313244" stroke-width="2"/>
@@ -10,46 +10,46 @@
     <g transform="translate(48 48)">
       <rect width="246" height="264" rx="14" fill="#181825" stroke="#313244" stroke-width="2"/>
       <text x="24" y="52" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="30" font-weight="700" fill="#cba6f7">01</text>
-      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Aba do projeto</text>
-      <text x="24" y="146" font-size="20" fill="#a6adc8">Você abre uma pasta.</text>
-      <text x="24" y="174" font-size="20" fill="#a6adc8">A conversa anterior</text>
-      <text x="24" y="202" font-size="20" fill="#a6adc8">volta sozinha.</text>
+      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Project tab</text>
+      <text x="24" y="146" font-size="20" fill="#a6adc8">You open a folder.</text>
+      <text x="24" y="174" font-size="20" fill="#a6adc8">The last chat</text>
+      <text x="24" y="202" font-size="20" fill="#a6adc8">picks up again.</text>
       <text x="24" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#7f849c">Tauri · xterm.js</text>
     </g>
     <!-- 2 -->
     <g transform="translate(332 48)">
       <rect width="246" height="264" rx="14" fill="#181825" stroke="#313244" stroke-width="2"/>
       <text x="24" y="52" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="30" font-weight="700" fill="#cba6f7">02</text>
-      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Terminal real</text>
-      <text x="24" y="146" font-size="20" fill="#a6adc8">A aba roda o</text>
-      <text x="24" y="174" font-size="20" fill="#a6adc8">estudio.cmd num</text>
-      <text x="24" y="202" font-size="20" fill="#a6adc8">ConPTY próprio.</text>
+      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Real terminal</text>
+      <text x="24" y="146" font-size="20" fill="#a6adc8">Each tab runs</text>
+      <text x="24" y="174" font-size="20" fill="#a6adc8">estudio.cmd in</text>
+      <text x="24" y="202" font-size="20" fill="#a6adc8">its own ConPTY.</text>
       <text x="24" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#7f849c">estudio.cmd</text>
     </g>
     <!-- 3 -->
     <g transform="translate(616 48)">
       <rect width="246" height="264" rx="14" fill="#181825" stroke="#313244" stroke-width="2"/>
       <text x="24" y="52" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="30" font-weight="700" fill="#cba6f7">03</text>
-      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Pi + perfil</text>
-      <text x="24" y="146" font-size="20" fill="#a6adc8">Cria e testa com</text>
-      <text x="24" y="174" font-size="20" fill="#a6adc8">Playwright (web) ou</text>
-      <text x="24" y="202" font-size="20" fill="#a6adc8">BgDesk (Windows).</text>
-      <text x="24" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#7f849c">skills · extensões</text>
+      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Pi + profile</text>
+      <text x="24" y="146" font-size="20" fill="#a6adc8">Builds and tests</text>
+      <text x="24" y="174" font-size="20" fill="#a6adc8">with Playwright (web)</text>
+      <text x="24" y="202" font-size="20" fill="#a6adc8">or BgDesk (Windows).</text>
+      <text x="24" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#7f849c">skills · extensions</text>
     </g>
-    <!-- 4: o painel, na cor da coluna do ícone -->
+    <!-- 4: the panel, in the icon column colour -->
     <g transform="translate(900 48)">
       <rect width="252" height="264" rx="14" fill="#1a2238" stroke="#89b4fa" stroke-width="2"/>
       <text x="24" y="52" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="30" font-weight="700" fill="#89b4fa">04</text>
-      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Painel ao vivo</text>
-      <text x="24" y="146" font-size="20" fill="#bac2de">Você vê a tela de</text>
-      <text x="24" y="174" font-size="20" fill="#bac2de">teste e assume</text>
-      <text x="24" y="202" font-size="20" fill="#bac2de">quando ele pedir.</text>
+      <text x="24" y="104" font-size="26" font-weight="600" fill="#cdd6f4">Live panel</text>
+      <text x="24" y="146" font-size="20" fill="#bac2de">You watch the test</text>
+      <text x="24" y="174" font-size="20" fill="#bac2de">screen and take</text>
+      <text x="24" y="202" font-size="20" fill="#bac2de">over when asked.</text>
       <circle cx="30" cy="234" r="6" fill="#a6e3a1"/>
-      <text x="44" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#a6e3a1">ao vivo</text>
+      <text x="44" y="240" font-family="Cascadia Mono, ui-monospace, Consolas, monospace" font-size="18" fill="#a6e3a1">live</text>
     </g>
   </g>
 
-  <!-- Setas: o mesmo chevron do prompt -->
+  <!-- Arrows: the prompt chevron -->
   <g fill="none" stroke="#cba6f7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M306 168 L318 180 L306 192"/>
     <path d="M590 168 L602 180 L590 192"/>
