@@ -3,6 +3,7 @@ mod config;
 mod fontes;
 mod panel_native;
 mod procs;
+mod project_shell;
 mod pty;
 mod recentes;
 
@@ -43,6 +44,8 @@ struct AppState {
     config: Mutex<ConfigStore>,
     /// Uma sessão do estúdio por aba (id da aba criado na interface).
     ptys: Mutex<HashMap<String, pty::PtySession>>,
+    /// Terminal manual do projeto, fora da árvore do Pi e do painel visual.
+    shells: Mutex<HashMap<String, pty::PtySession>>,
     panel: Mutex<Panel>,
     /// Porta do visualizador; usada também pelo filtro de navegação da webview do visualizador.
     port: Arc<AtomicU16>,
@@ -90,7 +93,9 @@ fn focus_window(app: &AppHandle) {
 }
 
 fn any_session_running(app: &AppHandle) -> bool {
-    app.state::<AppState>().ptys.lock().unwrap().values().any(|s| s.alive.load(Ordering::SeqCst))
+    let state = app.state::<AppState>();
+    let pi_running = state.ptys.lock().unwrap().values().any(|s| s.alive.load(Ordering::SeqCst));
+    pi_running || state.shells.lock().unwrap().values().any(|s| s.alive.load(Ordering::SeqCst))
 }
 
 fn now_ms() -> u64 {
@@ -134,7 +139,9 @@ fn end_session(session: pty::PtySession) -> std::thread::JoinHandle<()> {
 /// Encerra todas as sessões em paralelo e espera (no máximo ~3 s): o app não sai deixando órfãos.
 fn end_all_sessions(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else { return };
-    let sessions: Vec<pty::PtySession> = state.ptys.lock().unwrap().drain().map(|(_, s)| s).collect();
+    state.closing.store(true, Ordering::SeqCst);
+    let mut sessions: Vec<pty::PtySession> = state.ptys.lock().unwrap().drain().map(|(_, s)| s).collect();
+    sessions.extend(state.shells.lock().unwrap().drain().map(|(_, s)| s));
     let handles: Vec<_> = sessions.into_iter().map(end_session).collect();
     for h in handles {
         let _ = h.join();
@@ -297,6 +304,7 @@ fn tracker(app: AppHandle) {
     let fontes = state.fontes.clone();
     let Some(wake) = fontes.take_wake_rx() else { return };
     fontes.start_pacer();
+    fontes.start_areas();
     let mut visible = true;
     let mut last_tick: Option<Instant> = None;
     loop {
@@ -922,6 +930,12 @@ pub fn run() {
             pty_write,
             pty_resize,
             pty_close,
+            project_shell::shell_start,
+            project_shell::shell_write,
+            project_shell::shell_resize,
+            project_shell::shell_close,
+            project_shell::shell_activity,
+            project_shell::clipboard_text,
             panel_layout,
             panel_subscribe,
             panel_watch,
@@ -945,6 +959,7 @@ pub fn run() {
             app.manage(AppState {
                 config: Mutex::new(store),
                 ptys: Mutex::new(HashMap::new()),
+                shells: Mutex::new(HashMap::new()),
                 panel: Mutex::new(Panel::default()),
                 port: Arc::new(AtomicU16::new(bgdesk::read_port())),
                 refocus_on_load: Arc::new(AtomicBool::new(false)),
