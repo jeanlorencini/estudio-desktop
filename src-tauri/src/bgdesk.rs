@@ -20,6 +20,13 @@ fn local_app_data() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
+/// O identificador de correlação é novo em cada PTY; não é o token do visualizador nem o do OSC.
+pub fn new_session_tag() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "Não consegui identificar a nova sessão do Estúdio.".to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 pub fn exe() -> Option<PathBuf> {
     local_app_data().map(|d| d.join("Programs").join("BgDesk").join("bgdesk.exe"))
 }

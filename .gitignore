@@ -1,6 +1,10 @@
 node_modules/
 dist/
 src-tauri/target/
+/components/bgdesk/src/*/obj/
+/components/bgdesk/src/*/bin/
+/components/bgdesk/tests/obj/
+/components/bgdesk/tests/bin/
 src-tauri/gen/
 .codegraph/
 *.log

@@ -7,6 +7,17 @@ App Tauri 2 para Windows 11.
 
 As escolhas técnicas e as decisões de produto estão em [DECISOES.md](DECISOES.md). As análises com as skills de UX estão em [docs/ABAS.md](docs/ABAS.md) e [docs/PAINEL.md](docs/PAINEL.md).
 
+## 0.5.0 — BgDesk opcional e associação explícita
+
+**Instalador NSIS x64 (35,00 MiB):** `npm run build` gerou `src-tauri/target/release/bundle/nsis/Estudio Desktop_0.5.0_x64-setup.exe` (saída local, não versionada). O pacote foi aberto no BgDesk até a página inicial; não foi instalado sobre o Desktop em uso. Para ativação e migração, ver [Ferramentas de teste visual](README.pt-BR.md#ferramentas-de-teste-visual).
+
+- **Instalador com entrada real:** [o assistente descartável](src-tauri/installer/test-component.nsi) compila o mesmo hook NSIS com outros destinos e sem registro de desinstalação/atalhos. “Não” deixou o perfil e a pasta de programas intactos. “Sim” instalou o kit, preservou o outro servidor MCP e o texto de um número JSON extenso; os quatro binários conferiram com a publicação. A repetição não reescreveu o perfil. A cópia de teste da versão anterior com “Encerrar sessão” foi reconhecida mesmo mantendo a DLL aberta com escrita e substituição negadas durante toda a instalação (exit 0, bloqueio ainda ativo, data da DLL e hash do perfil intactos). A mensagem final corrigida foi relida na tela, com acentos.
+- **Desktop real:** release pelo BgDesk, com perfil e lançador de prova isolados. Clique em duas abas, novo chat em uma delas e entrada de texto na outra: três execuções, três marcas distintas; os processos filhos herdaram as marcas. A CLI distribuída respondeu ao handshake MCP e listou 13 ferramentas nas três execuções, sem iniciar a sessão de fundo.
+- **Regressões automatizadas:** `cargo check`, Clippy e 28 testes Rust; quatro testes de setup Node; prova C# `dotnet run --project tests/SessionTags.csproj` a partir de `components/bgdesk`. Os testes verificam área MCP, subagente, área nomeada, conflito, ausência de marca, protocolo legado e separação do cache de quadros. O build manteve o aviso já existente de chunk do front-end acima de 500 kB.
+- **Limites:** não foi feita uma primeira autenticação de sessão filha em Windows limpo, nem a troca do host compartilhado para validar ponta a ponta quadros reais e assumir/devolver nas duas abas. A prova das abas é de herança e descoberta MCP, não desse streaming. Para fechar a lacuna em uma máquina de teste: instalar o kit, habilitar sessões, abrir um teste de app Windows em cada projeto, alternar/assumir/devolver e fechar uma aba verificando que a outra continua. A instalação e as sessões pessoais não foram alteradas.
+
+## Histórico — entrega das abas (0.3.0)
+
 **Instalador:** `src-tauri\target\release\bundle\nsis\Estudio Desktop_0.3.0_x64-setup.exe` (1,9 MB, NSIS, por usuário, pt-BR). Para gerar de novo: `npm install` e `npm run build`.
 
 **Ainda não foi instalado.** O app 0.2.0 do Jean (`%LOCALAPPDATA%\Estudio Desktop\estudio-desktop.exe`, PID 65452) estava aberto durante toda a sessão, então o teste do instalador fica pendente (ver o fim).

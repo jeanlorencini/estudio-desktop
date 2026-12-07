@@ -24,6 +24,8 @@ Modificações em 2026-12-04: troca do domínio de jogos para aplicações web, 
 - `agent/mcp.json` e `scripts/setup.mjs` (servidor `bgdesk`): `"timeout": 330` e uma frase na descrição sobre a espera do `ask_user`, a pedido do usuário em 2026-12-07. O Pi cortava cada chamada MCP em 60 s, e um `ask_user` mais longo prendia o BgDesk até o fim da espera.
 - `extensions/session-hud`: pacote npm `@tmustier/pi-session-hud@0.9.0` (Thomas Mustier, MIT; licença no pacote), instalado sem alterações a pedido do usuário. O `estudio.cmd` carrega apenas `pi-session-hud.ts`, a interface de modelo e esforço, sem a extensão de novas tentativas por limite de uso.
 
+- O instalador 0.5.0 do Estúdio também pode adicionar a entrada MCP `bgdesk` ausente, usando a mesma definição do setup. O componente opcional deriva de Background Computer Use for Windows (enwong93-sketch, MIT), com as adaptações registradas em `components/bgdesk/ORIGEM.md` no repositório. Não substitui configurações pessoais.
+
 ## Distribuição pelo repositório
 
 O instalador reproduz o perfil acima a partir de `perfil/`, sem importar estado do computador. Os textos do perfil e os arquivos de execução das extensões são cópias dos que já estavam em uso; os checks foram ajustados para rodar sem caminhos pessoais. A licença dos exemplos do Pi 1.8.0 está em `LICENSE-pi.txt` (tag `v1.8.0` de earendil-works/pi). Na instalação pelo clone, o Session HUD e as demais dependências npm são obtidos pelo lockfile de `runtime/`, mantendo as licenças e atribuições dos pacotes. O launcher continua carregando só a entrada visual do HUD. As entradas que dizem “fora do clone” descrevem a origem histórica.

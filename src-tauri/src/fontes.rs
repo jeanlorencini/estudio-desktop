@@ -136,6 +136,8 @@ struct Shared {
     cache: Mutex<HashMap<String, Frame>>,
     /// Áreas nomeadas achadas pela thread das áreas (aba, geração, chave), esperando a próxima volta.
     named_hits: Mutex<Vec<(String, u64, String)>>,
+    /// Só o protocolo antigo precisa observar novos processos da CLI.
+    legacy_bgdesk: AtomicBool,
     /// Raiz da sessão de cada aba, para a thread das áreas.
     trees: Mutex<HashMap<String, TreeRoot>>,
 }
@@ -225,6 +227,7 @@ struct Root {
 #[derive(Clone)]
 struct TabRoot {
     root: Option<Root>,
+    bgdesk_session: Option<String>,
     generation: u64,
     browser_note: Option<String>,
 }
@@ -292,12 +295,64 @@ struct Browser {
     target: Option<Target>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum LayerProtocol {
+    #[default]
+    Unknown,
+    Legacy,
+    Tagged,
+}
+
+#[derive(Clone, Default)]
+struct LayerList {
+    protocol: LayerProtocol,
+    layers: Vec<Value>,
+}
+
+impl LayerList {
+    fn from_wire(message: &Value) -> Self {
+        let Some(layers) = message["layers"].as_array().filter(|_| message["agent"] == true) else { return Self::default() };
+        let protocol = match &message["sessionTags"] {
+            v if v.as_u64() == Some(1) => LayerProtocol::Tagged,
+            Value::Null if layers.iter().any(|l| l.get("studioSession").is_some()) => LayerProtocol::Tagged,
+            Value::Null => LayerProtocol::Legacy,
+            _ => LayerProtocol::Unknown,
+        };
+        Self { protocol, layers: layers.clone() }
+    }
+
+    fn keys_for(&self, tag: Option<&str>, legacy: &[String]) -> Vec<String> {
+        if self.protocol == LayerProtocol::Legacy { return legacy.to_vec(); }
+        let Some(tag) = tag.filter(|t| !t.is_empty() && self.protocol == LayerProtocol::Tagged) else { return Vec::new() };
+        let mut keys: Vec<String> = self.layers.iter().filter_map(|l| {
+            let key = l["key"].as_str()?;
+            let safe = key != "main" && !key.is_empty() && key.len() <= 64 && key.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
+            (safe && l["studioSession"].as_str() == Some(tag)).then(|| key.to_owned())
+        }).collect();
+        keys.sort_by_key(|k| !k.starts_with("agent-"));
+        keys
+    }
+}
+
+// Uma área nomeada pode voltar com a mesma chave em outra sessão. O último quadro da
+// antiga não pode entrar no cache da nova. Só a chave (antes de ':') vai ao visualizador.
+fn desktop_source(key: &str, tag: Option<&str>) -> String {
+    match tag {
+        Some(t) if t.len() == 32 && t.bytes().all(|c| c.is_ascii_hexdigit()) => format!("desktop:{key}:{t}"),
+        _ => format!("desktop:{key}"),
+    }
+}
+
+fn desktop_key(source: &str) -> Option<&str> {
+    source.strip_prefix("desktop:")?.split(':').next()
+}
+
 /// Conexão com o `/ws` do BgDesk.
 struct DesktopConn {
     tx: Sender<String>,
     stop: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
-    layers: Arc<Mutex<Option<Vec<Value>>>>,
+    layers: Arc<Mutex<Option<LayerList>>>,
     sent_watch: String,
 }
 
@@ -325,7 +380,7 @@ struct Work {
     token: Option<(u16, String)>,
     token_retry: Option<Instant>,
     token_backoff: u64,
-    layers_cache: Vec<Value>,
+    layers_cache: LayerList,
     named: HashMap<String, Vec<Named>>,
 }
 
@@ -399,7 +454,7 @@ impl Fontes {
                 token: None,
                 token_retry: None,
                 token_backoff: 5,
-                layers_cache: Vec::new(),
+                layers_cache: LayerList::default(),
                 named: HashMap::new(),
             }),
             shared: Arc::new(Shared {
@@ -411,6 +466,7 @@ impl Fontes {
                 last_sent: Mutex::new(None),
                 cache: Mutex::new(HashMap::new()),
                 named_hits: Mutex::new(Vec::new()),
+                legacy_bgdesk: AtomicBool::new(false),
                 trees: Mutex::new(HashMap::new()),
             }),
             next_control: AtomicU64::new(1),
@@ -440,19 +496,15 @@ impl Fontes {
         let _ = std::thread::Builder::new().name("painel-areas".into()).spawn(move || {
             // PIDs da volta anterior, em ordem (busca binária; mais barato que montar um conjunto).
             let mut known: Vec<u32> = Vec::new();
-            let mut host: Option<(Instant, bool)> = None;
             loop {
+                if !shared.legacy_bgdesk.load(Ordering::Relaxed) {
+                    known.clear();
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
                 std::thread::sleep(Duration::from_millis(50));
                 let trees = lock(&shared.trees).clone();
-                let up = match host {
-                    Some((at, up)) if at.elapsed() < Duration::from_secs(5) => up,
-                    _ => {
-                        let up = !trees.is_empty() && bgdesk::host_up().is_some();
-                        host = Some((Instant::now(), up));
-                        up
-                    }
-                };
-                let (Some(exe), true) = (bgdesk::exe(), up && !trees.is_empty()) else {
+                let (Some(exe), false) = (bgdesk::exe(), trees.is_empty()) else {
                     known.clear();
                     continue;
                 };
@@ -508,11 +560,11 @@ impl Fontes {
     }
 
     /// Nova sessão do estúdio numa aba (cmd.exe aberto pelo app), com a geração da interface.
-    pub fn set_root(&self, tab: &str, pid: Option<u32>, generation: u64, browser_note: Option<String>) {
+    pub fn set_root(&self, tab: &str, pid: Option<u32>, generation: u64, browser_note: Option<String>, bgdesk_session: Option<String>) {
         let root = pid.and_then(|pid| procs::creation_time(pid).map(|ctime| Root { pid, ctime }));
         self.watch_tree(tab, generation, root.as_ref());
         let mut p = lock(&self.public);
-        p.roots.insert(tab.to_string(), TabRoot { root, generation, browser_note });
+        p.roots.insert(tab.to_string(), TabRoot { root, generation, browser_note, bgdesk_session });
         if p.control.as_ref().map(|c| c.tab == tab).unwrap_or(false) {
             p.control = None;
         }
@@ -597,7 +649,7 @@ impl Fontes {
         let p = lock(&self.public);
         let snap = p.last.get(p.active.as_deref()?)?;
         snap.sources.iter().find(|s| s.id == source && s.kind == "desktop")?;
-        source.strip_prefix("desktop:").map(str::to_string)
+        desktop_key(source).map(str::to_string)
     }
 
     /// Começa a abrir o visualizador (para a aba ativa); devolve o id do controle.
@@ -694,6 +746,8 @@ impl Fontes {
 
         // 1. Processos de cada aba (uma foto da máquina por volta).
         let all = if roots.values().any(|r| r.root.is_some()) { procs::snapshot() } else { Vec::new() };
+        let legacy = w.desktop.as_ref().is_some_and(|d| d.alive.load(Ordering::SeqCst) && lock(&d.layers).as_ref().is_some_and(|s| s.protocol == LayerProtocol::Legacy));
+        shared.legacy_bgdesk.store(legacy, Ordering::Relaxed);
         let bgdesk_exe = bgdesk::exe();
         struct TabWork {
             session: bool,
@@ -726,7 +780,7 @@ impl Fontes {
                     tw.chromes.push((p.pid, *ctime));
                     seen_chrome.push((p.pid, *ctime));
                 }
-                if p.name != "bgdesk.exe" {
+                if !legacy || p.name != "bgdesk.exe" {
                     continue;
                 }
                 alive_ids.push((p.pid, *ctime));
@@ -807,21 +861,19 @@ impl Fontes {
             .filter(|(_, tw)| tw.mcp_procs > 0 && tw.keys.is_empty() && !tw.scanning)
             .map(|(tab, _)| (tab.clone(), "Não consegui identificar a camada do BgDesk desta sessão.".to_string()))
             .collect();
-        let mut named_keys: Vec<String> = Vec::new();
         for (tab, tw) in per_tab.iter_mut() {
-            if !tw.session {
+            if !legacy || !tw.session {
                 continue;
             }
             for n in w.named.get(tab).map(Vec::as_slice).unwrap_or(&[]) {
                 if !tw.keys.contains(&n.key) {
                     tw.keys.push(n.key.clone());
-                    named_keys.push(n.key.clone());
                 }
             }
         }
 
-        // 3. BgDesk: uma conexão para todas as abas, só enquanto alguma tem camada e o host está ligado de fato.
-        let all_keys: Vec<String> = per_tab.values().flat_map(|t| t.keys.iter().cloned()).collect();
+        // O vínculo vem da lista inicial do host já ligado. Não exigir uma chave para recebê-la;
+        // a conexão só pede quadros de uma fonte da aba ativa.
         let host = bgdesk::host_up();
         let bg_on = host.is_some();
         if !bg_on {
@@ -831,12 +883,12 @@ impl Fontes {
             w.desktop = None;
             w.desktop_lost.get_or_insert(now);
         }
-        let want_desktop = bg_on && !all_keys.is_empty();
+        let want_desktop = bg_on && per_tab.values().any(|t| t.session);
         if !want_desktop {
             if let Some(d) = w.desktop.take() {
                 d.stop.store(true, Ordering::SeqCst);
             }
-            w.layers_cache.clear();
+            w.layers_cache = LayerList::default();
             w.desktop_lost = None;
         } else if w.desktop.is_none() && w.token_retry.map(|t| now >= t).unwrap_or(true) {
             let port = host.unwrap_or_default();
@@ -869,12 +921,12 @@ impl Fontes {
             }
         } else if w.desktop_lost.map(|t| now.duration_since(t) > Duration::from_secs(5)).unwrap_or(false) {
             // Sem /ws há mais de 5 s: nada de mostrar um estado velho como se estivesse ao vivo.
-            w.layers_cache.clear();
+            w.layers_cache = LayerList::default();
         }
         // Uma área nomeada sai quando some do BgDesk (com 15 s de folga para ela nascer) ou quando o
         // BgDesk desliga.
         let listed = w.desktop.as_ref().map(|d| lock(&d.layers).is_some()).unwrap_or(false);
-        let cache = &w.layers_cache;
+        let cache = &w.layers_cache.layers;
         for list in w.named.values_mut() {
             list.retain(|n| {
                 bg_on
@@ -884,22 +936,27 @@ impl Fontes {
             });
         }
 
+        for (tab, tw) in &mut per_tab {
+            let tag = roots.get(tab).filter(|_| tw.session).and_then(|r| r.bgdesk_session.as_deref());
+            tw.keys = w.layers_cache.keys_for(tag, &tw.keys);
+        }
+
         // 4. As fontes de cada aba, na ordem: áreas de trabalho, depois navegadores.
         let mut sources_by_tab: HashMap<String, Vec<Source>> = HashMap::new();
         for (tab, tw) in &per_tab {
             let mut sources = Vec::new();
             for key in &tw.keys {
-                let Some(l) = w.layers_cache.iter().find(|l| l["key"].as_str() == Some(key)) else { continue };
+                let Some(l) = w.layers_cache.layers.iter().find(|l| l["key"].as_str() == Some(key)) else { continue };
                 let s = |n: &str| l[n].as_str().filter(|v| !v.is_empty()).map(str::to_string);
                 sources.push(Source {
-                    id: format!("desktop:{key}"),
+                    id: desktop_source(key, l["studioSession"].as_str()),
                     kind: "desktop",
                     state: s("state"),
                     doing: s("doing"),
                     last: s("last"),
                     last_ago_s: l["lastAgoMs"].as_u64().map(|ms| ms / 5000 * 5),
                     help: s("help"),
-                    area: named_keys.contains(key).then(|| key.clone()),
+                    area: (!key.starts_with("agent-")).then(|| key.clone()),
                     url: None,
                     page_title: None,
                 });
@@ -934,7 +991,7 @@ impl Fontes {
         if let Some(d) = w.desktop.as_mut() {
             let spec = match &watch {
                 Some(wt) if wt.source.starts_with("desktop:") => {
-                    let key = &wt.source["desktop:".len()..];
+                    let key = desktop_key(&wt.source).unwrap_or_default();
                     json!({ "type": "watch", "layers": { key: { "mode": "focus", "width": wt.width.clamp(320, 1440), "quality": 70 } } })
                 }
                 _ => json!({ "type": "watch", "layers": {} }),
@@ -974,7 +1031,7 @@ impl Fontes {
             let tw = per_tab.get(&c.tab);
             let session = tw.map(|t| t.session).unwrap_or(false) && active.as_deref() == Some(c.tab.as_str());
             if let ControlMode::Layer { key, .. } = &c.mode {
-                let layer = w.layers_cache.iter().find(|l| l["key"].as_str() == Some(key));
+                let layer = w.layers_cache.layers.iter().find(|l| l["key"].as_str() == Some(key));
                 layer_present = layer.is_some();
                 let opening = c.opened.elapsed() < Duration::from_secs(3);
                 if !session || !bg_on || !tw.map(|t| t.keys.contains(key)).unwrap_or(false) {
@@ -987,7 +1044,7 @@ impl Fontes {
                     } else if c.saw_user || (c.reason == "help" && !help && !opening) {
                         close = true;
                     }
-                } else if w.desktop.is_some() && !w.layers_cache.is_empty() && !opening {
+                } else if w.desktop.is_some() && !w.layers_cache.layers.is_empty() && !opening {
                     close = true;
                 }
             } else if !bg_on || active.as_deref() != Some(c.tab.as_str()) {
@@ -1206,7 +1263,7 @@ fn desktop_connect(port: u16, token: &str, shared: Arc<Shared>) -> Result<Deskto
                     Ok(Message::Text(t)) => {
                         if let Ok(v) = serde_json::from_str::<Value>(t.as_str()) {
                             if v["type"] == "layers" {
-                                *lock(&layers2) = Some(v["layers"].as_array().cloned().unwrap_or_default());
+                                *lock(&layers2) = Some(LayerList::from_wire(&v));
                             }
                         }
                     }
@@ -1220,7 +1277,7 @@ fn desktop_connect(port: u16, token: &str, shared: Arc<Shared>) -> Result<Deskto
                         }
                         let Ok(h) = serde_json::from_slice::<Value>(&b[4..4 + n]) else { continue };
                         let (Some(layer), Some("focus")) = (h["layer"].as_str(), h["mode"].as_str()) else { continue };
-                        let source = format!("desktop:{layer}");
+                        let source = desktop_source(layer, h["studioSession"].as_str());
                         shared.frame(&source, h["width"].as_u64().unwrap_or(0), h["height"].as_u64().unwrap_or(0), b[4 + n..].to_vec());
                     }
                     Ok(Message::Close(_)) => break,
@@ -1291,6 +1348,31 @@ fn stream_start(w: &Watch, t: &Target, shared: Arc<Shared>) -> Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_layers_are_per_live_session_and_never_guessed() {
+        let a = bgdesk::new_session_tag().unwrap();
+        let b = bgdesk::new_session_tag().unwrap();
+        assert_ne!(a, b);
+        assert_ne!(desktop_source("coleta", Some(&a)), desktop_source("coleta", Some(&b)));
+        assert_eq!(desktop_key(&desktop_source("coleta", Some(&a))), Some("coleta"));
+        assert_eq!(desktop_source("coleta", None), "desktop:coleta");
+        let old = vec!["legacy".to_string()];
+        let mut msg = json!({"type":"layers", "agent":true, "sessionTags":1, "layers":[
+            {"key":"coleta", "studioSession":a}, {"key":"agent-11111111", "studioSession":a},
+            {"key":"agent-22222222", "studioSession":b}, {"key":"agent-33333333", "studioSession":a},
+            {"key":"main", "studioSession":a}, {"key":"legacy"}, {"key":"ambiguous", "studioSession":null}
+        ]});
+        let list = LayerList::from_wire(&msg);
+        assert_eq!(list.keys_for(Some(&a), &old), ["agent-11111111", "agent-33333333", "coleta"]);
+        assert_eq!(list.keys_for(Some(&b), &old), ["agent-22222222"]);
+        assert!(list.keys_for(None, &old).is_empty());
+        assert!(list.keys_for(Some(&bgdesk::new_session_tag().unwrap()), &old).is_empty());
+        msg["sessionTags"] = json!(2);
+        assert!(LayerList::from_wire(&msg).keys_for(Some(&a), &old).is_empty());
+        let legacy = json!({"type":"layers", "agent":true, "layers":[{"key":"legacy"}]});
+        assert_eq!(LayerList::from_wire(&legacy).keys_for(Some(&a), &old), old);
+    }
 
     fn t(id: &str) -> Target {
         Target { id: id.into(), ws: String::new(), url: String::new(), title: String::new() }

@@ -565,7 +565,7 @@ fn pty_start(
     if let Some(old) = state.ptys.lock().unwrap().remove(&tab) {
         end_session(old);
     }
-    state.fontes.set_root(&tab, None, generation, None);
+    state.fontes.set_root(&tab, None, generation, None, None);
     if app.get_webview(PANEL).is_some() {
         state.fontes.clear_control();
         close_viewer(&app);
@@ -578,6 +578,7 @@ fn pty_start(
     // onde `--session` sairia com "No session found" (docs/CHATS.md).
     let session = session.filter(|s| pty::valid_session_id(s));
     let new_id = session.as_deref().is_some_and(|id| recentes::session_file(&folder, id).is_none());
+    let bgdesk_session = bgdesk::new_session_tag()?;
     let session = pty::spawn(
         generation,
         &folder,
@@ -586,6 +587,7 @@ fn pty_start(
         cols,
         rows,
         playwright.as_deref(),
+        &bgdesk_session,
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
@@ -616,7 +618,7 @@ fn pty_start(
             let _ = root.set((pid, ct));
         }
     }
-    state.fontes.set_root(&tab, session.pid, generation, browser_note);
+    state.fontes.set_root(&tab, session.pid, generation, browser_note, Some(bgdesk_session));
     if let Some(old) = state.ptys.lock().unwrap().insert(tab, session) {
         end_session(old);
     }
