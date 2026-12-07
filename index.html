@@ -31,9 +31,9 @@
       <span id="src-status" class="status" data-state="none" role="status" aria-live="polite">
         <i class="dot"></i><span id="src-status-text">Nada visual agora</span>
       </span>
-      <button id="panel-btn" class="bar-btn" aria-pressed="true" title="Mostrar ou esconder o painel com a tela que o agente está testando (Ctrl+Shift+B)">
+      <button id="panel-btn" class="bar-btn" aria-pressed="true" aria-controls="panel" title="Mostrar ou recolher as ferramentas (Ctrl+Shift+B). Com o painel aberto, F6 alterna o foco.">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
-        <span>Painel</span><kbd>Ctrl+Shift+B</kbd>
+        <span>Ferramentas</span><kbd>Ctrl+Shift+B</kbd>
       </button>
     </header>
 
@@ -69,7 +69,26 @@
 
       <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Largura do painel" tabindex="-1"></div>
 
-      <aside id="panel" aria-label="Tela que o agente desta sessão está testando">
+      <aside id="panel" aria-label="Ferramentas do projeto">
+        <div id="panel-tools" role="tablist" aria-label="Ferramentas do projeto">
+          <button id="tool-bgdesk" class="tool-tab" type="button" role="tab" aria-controls="tool-bgdesk-pane" aria-selected="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-desktop" /></svg><span>BgDesk</span>
+            <span id="tool-bgdesk-badge" class="badge" hidden></span>
+          </button>
+          <span id="tool-terminal-wrap" class="tool-tab-wrap" hidden>
+            <button id="tool-terminal" class="tool-tab" type="button" role="tab" aria-controls="tool-terminal-pane" aria-selected="false" aria-keyshortcuts="Delete" tabindex="-1">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-terminal" /></svg><span>Terminal</span>
+              <span id="tool-terminal-badge" class="badge" hidden></span>
+            </button>
+            <button id="shell-close" class="tab-close" type="button" tabindex="-1" aria-label="Fechar o terminal" title="Fechar o terminal (Delete)" hidden>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg>
+            </button>
+          </span>
+          <button id="tool-add" class="tool-add" type="button" aria-label="Abrir ferramenta" title="Abrir ferramenta" aria-haspopup="menu" aria-expanded="false" aria-controls="tool-menu">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          </button>
+        </div>
+        <section id="tool-bgdesk-pane" class="tool-pane" role="tabpanel" aria-labelledby="tool-bgdesk">
         <div id="panel-live" hidden>
           <div id="panel-head">
             <div id="tabs" role="tablist" aria-label="Telas desta sessão" hidden></div>
@@ -117,6 +136,16 @@
           <div id="viewer-slot"></div>
         </div>
         <p id="panel-error" class="panel-error" role="alert" hidden></p>
+        </section>
+        <section id="tool-terminal-pane" class="tool-pane" role="tabpanel" aria-labelledby="tool-terminal" hidden>
+          <div id="shell-head">
+            <span id="shell-project"></span>
+            <span id="shell-status" role="status"></span>
+            <button id="shell-restart" type="button" class="secondary small" hidden>Reabrir</button>
+          </div>
+          <p id="shell-error" role="alert" hidden></p>
+          <div id="shell-host"></div>
+        </section>
       </aside>
     </main>
 
@@ -143,9 +172,21 @@
       <p class="chat-note">Trocar de chat não interrompe o anterior. Chats parados em segundo plano são fechados sozinhos para liberar memória; a conversa continua aqui.</p>
     </div>
 
+    <div id="tool-menu" role="menu" aria-label="Ferramentas do projeto" hidden>
+      <button class="menu-item" role="menuitem" data-tool="bgdesk">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-desktop" /></svg>
+        <span class="mi-name">BgDesk</span>
+      </button>
+      <button class="menu-item" role="menuitem" data-tool="terminal">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-terminal" /></svg>
+        <span class="mi-name">Terminal</span><span class="mi-when"></span>
+      </button>
+    </div>
+
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="i-browser" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M1.5 5.5h13M4 4h.01M6 4h.01" /></symbol>
       <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" /><path d="M5.5 13.5h5M8 11v2.5" /></symbol>
+      <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="m4 5 2.5 3L4 11m4.5 0H12" /></symbol>
       <symbol id="i-screen" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="9" rx="1.2" /><path d="M6 14h4" /></symbol>
       <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z" /></symbol>
       <symbol id="i-chat-new" viewBox="0 0 16 16"><path d="M13.5 8v3H7l-3 2.5V11H2.5V3.5H8" /><path d="M12 1.5v5M9.5 4h5" /></symbol>

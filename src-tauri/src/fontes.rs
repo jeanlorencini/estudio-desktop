@@ -3,7 +3,8 @@
 //!
 //! - Área de trabalho: as camadas do BgDesk cujas chaves estão na memória dos `bgdesk.exe mcp`
 //!   descendentes da sessão (procs.rs). Lista e quadros vêm do `/ws` do BgDesk, por um cliente
-//!   nativo que pede só as nossas camadas.
+//!   nativo que pede só as nossas camadas. Também as áreas nomeadas (`bgdesk call` com `layer`)
+//!   que um processo da sessão usou: é assim que um projeto roda o próprio trabalho no BgDesk.
 //! - Navegador: o Chrome do Playwright descendente da sessão, que o app faz abrir com
 //!   `--remote-debugging-port=0` (PLAYWRIGHT_MCP_CONFIG). Quadros por `Page.startScreencast`.
 //!
@@ -57,6 +58,8 @@ pub struct Source {
     /// Há quanto tempo foi a última ação do agente, arredondado a 5 s (evita eventos a cada segundo).
     pub last_ago_s: Option<u64>,
     pub help: Option<String>,
+    /// Área nomeada pelo projeto (`bgdesk call` com `layer`); vazio na camada do agente.
+    pub area: Option<String>,
     /// Navegador: endereço sem query nem âncora (podem levar códigos e tokens).
     pub url: Option<String>,
     pub page_title: Option<String>,
@@ -131,7 +134,14 @@ struct Shared {
     /// O último quadro de cada fonte: a área de trabalho só manda quadro quando muda, então ao
     /// voltar a assistir uma tela parada a imagem vem daqui.
     cache: Mutex<HashMap<String, Frame>>,
+    /// Áreas nomeadas achadas pela thread das áreas (aba, geração, chave), esperando a próxima volta.
+    named_hits: Mutex<Vec<(String, u64, String)>>,
+    /// Raiz da sessão de cada aba, para a thread das áreas.
+    trees: Mutex<HashMap<String, TreeRoot>>,
 }
+
+/// Geração da sessão e (PID, hora de criação) do cmd.exe dela.
+type TreeRoot = (u64, (u32, u64));
 
 impl Shared {
     fn watching(&self, source: &str) -> bool {
@@ -249,6 +259,13 @@ struct Public {
     last: HashMap<String, Snapshot>,
 }
 
+/// Área nomeada que um processo da aba usou. Fica enquanto existir no BgDesk.
+struct Named {
+    key: String,
+    generation: u64,
+    seen: Instant,
+}
+
 struct KeyScan {
     mcp: bool,
     keys: Vec<String>,
@@ -309,6 +326,7 @@ struct Work {
     token_retry: Option<Instant>,
     token_backoff: u64,
     layers_cache: Vec<Value>,
+    named: HashMap<String, Vec<Named>>,
 }
 
 pub struct Fontes {
@@ -382,6 +400,7 @@ impl Fontes {
                 token_retry: None,
                 token_backoff: 5,
                 layers_cache: Vec::new(),
+                named: HashMap::new(),
             }),
             shared: Arc::new(Shared {
                 frames: Mutex::new(None),
@@ -391,6 +410,8 @@ impl Fontes {
                 pending: Mutex::new(None),
                 last_sent: Mutex::new(None),
                 cache: Mutex::new(HashMap::new()),
+                named_hits: Mutex::new(Vec::new()),
+                trees: Mutex::new(HashMap::new()),
             }),
             next_control: AtomicU64::new(1),
             wake_tx: Mutex::new(tx),
@@ -407,6 +428,77 @@ impl Fontes {
         });
     }
 
+    /// Áreas nomeadas: um `bgdesk call` dura ~200 ms e a volta do painel é de 1 s. A cada 50 ms
+    /// esta thread pega só a lista de PIDs (~0,06 ms; a foto completa leva 16–19 ms) e olha os
+    /// processos novos: se for um `bgdesk call` com `layer` descendente da sessão de uma aba, a
+    /// área entra no painel dela. Só roda com uma sessão aberta e o BgDesk ligado. Um Job Object
+    /// por aba avisaria sem espiar, mas o host do BgDesk, ao nascer numa aba, ficaria preso nele
+    /// (DECISOES.md).
+    pub fn start_areas(&self) {
+        let shared = self.shared.clone();
+        let wake = lock(&self.wake_tx).clone();
+        let _ = std::thread::Builder::new().name("painel-areas".into()).spawn(move || {
+            // PIDs da volta anterior, em ordem (busca binária; mais barato que montar um conjunto).
+            let mut known: Vec<u32> = Vec::new();
+            let mut host: Option<(Instant, bool)> = None;
+            loop {
+                std::thread::sleep(Duration::from_millis(50));
+                let trees = lock(&shared.trees).clone();
+                let up = match host {
+                    Some((at, up)) if at.elapsed() < Duration::from_secs(5) => up,
+                    _ => {
+                        let up = !trees.is_empty() && bgdesk::host_up().is_some();
+                        host = Some((Instant::now(), up));
+                        up
+                    }
+                };
+                let (Some(exe), true) = (bgdesk::exe(), up && !trees.is_empty()) else {
+                    known.clear();
+                    continue;
+                };
+                let mut now = procs::pids();
+                now.sort_unstable();
+                // Primeira volta: só a base (o que já rodava não é novo).
+                let fresh: Vec<u32> = if known.is_empty() {
+                    Vec::new()
+                } else {
+                    now.iter().copied().filter(|p| known.binary_search(p).is_err()).collect()
+                };
+                known = now;
+                let mut found = false;
+                for pid in fresh {
+                    if procs::exe_name(pid).as_deref() != Some("bgdesk.exe") {
+                        continue;
+                    }
+                    let (Some(ct), Some(layer)) = (
+                        procs::creation_time(pid),
+                        procs::command_line(pid).and_then(|c| procs::bgdesk_call_layer(&procs::argv(&c), &exe)),
+                    ) else {
+                        continue;
+                    };
+                    for (tab, (generation, root)) in &trees {
+                        if procs::descends_from(pid, ct, *root) {
+                            lock(&shared.named_hits).push((tab.clone(), *generation, layer.clone()));
+                            found = true;
+                        }
+                    }
+                }
+                if found {
+                    let _ = wake.send(());
+                }
+            }
+        });
+    }
+
+    /// A raiz da sessão de cada aba, para a thread das áreas nomeadas.
+    fn watch_tree(&self, tab: &str, generation: u64, root: Option<&Root>) {
+        let mut trees = lock(&self.shared.trees);
+        match root {
+            Some(r) => trees.insert(tab.to_string(), (generation, (r.pid, r.ctime))),
+            None => trees.remove(tab),
+        };
+    }
+
     pub fn wake(&self) {
         let _ = lock(&self.wake_tx).send(());
     }
@@ -418,6 +510,7 @@ impl Fontes {
     /// Nova sessão do estúdio numa aba (cmd.exe aberto pelo app), com a geração da interface.
     pub fn set_root(&self, tab: &str, pid: Option<u32>, generation: u64, browser_note: Option<String>) {
         let root = pid.and_then(|pid| procs::creation_time(pid).map(|ctime| Root { pid, ctime }));
+        self.watch_tree(tab, generation, root.as_ref());
         let mut p = lock(&self.public);
         p.roots.insert(tab.to_string(), TabRoot { root, generation, browser_note });
         if p.control.as_ref().map(|c| c.tab == tab).unwrap_or(false) {
@@ -431,6 +524,7 @@ impl Fontes {
 
     /// A aba foi fechada ou solta: a sessão dela sai do painel.
     pub fn remove_root(&self, tab: &str) {
+        self.watch_tree(tab, 0, None);
         let mut p = lock(&self.public);
         p.roots.remove(tab);
         if p.control.as_ref().map(|c| c.tab == tab).unwrap_or(false) {
@@ -584,6 +678,20 @@ impl Fontes {
         let now = Instant::now();
         let visible = shared.visible.load(Ordering::SeqCst);
 
+        // Áreas nomeadas: as novas chegam da thread das áreas; as de sessões que acabaram saem.
+        for (tab, generation, key) in lock(&shared.named_hits).drain(..) {
+            let list = w.named.entry(tab).or_default();
+            match list.iter_mut().find(|n| n.key == key && n.generation == generation) {
+                Some(n) => n.seen = now,
+                None => list.push(Named { key, generation, seen: now }),
+            }
+        }
+        w.named.retain(|tab, list| {
+            let generation = roots.get(tab).filter(|r| r.root.is_some()).map(|r| r.generation);
+            list.retain(|n| Some(n.generation) == generation);
+            !list.is_empty()
+        });
+
         // 1. Processos de cada aba (uma foto da máquina por volta).
         let all = if roots.values().any(|r| r.root.is_some()) { procs::snapshot() } else { Vec::new() };
         let bgdesk_exe = bgdesk::exe();
@@ -693,6 +801,25 @@ impl Fontes {
         w.preferred.retain(|pid, _| browsers.iter().any(|b| b.pid == *pid));
         w.browsers = browsers;
 
+        // As áreas nomeadas entram depois das camadas do agente (sem repetir uma chave).
+        let problems: HashMap<String, String> = per_tab
+            .iter()
+            .filter(|(_, tw)| tw.mcp_procs > 0 && tw.keys.is_empty() && !tw.scanning)
+            .map(|(tab, _)| (tab.clone(), "Não consegui identificar a camada do BgDesk desta sessão.".to_string()))
+            .collect();
+        let mut named_keys: Vec<String> = Vec::new();
+        for (tab, tw) in per_tab.iter_mut() {
+            if !tw.session {
+                continue;
+            }
+            for n in w.named.get(tab).map(Vec::as_slice).unwrap_or(&[]) {
+                if !tw.keys.contains(&n.key) {
+                    tw.keys.push(n.key.clone());
+                    named_keys.push(n.key.clone());
+                }
+            }
+        }
+
         // 3. BgDesk: uma conexão para todas as abas, só enquanto alguma tem camada e o host está ligado de fato.
         let all_keys: Vec<String> = per_tab.values().flat_map(|t| t.keys.iter().cloned()).collect();
         let host = bgdesk::host_up();
@@ -744,6 +871,18 @@ impl Fontes {
             // Sem /ws há mais de 5 s: nada de mostrar um estado velho como se estivesse ao vivo.
             w.layers_cache.clear();
         }
+        // Uma área nomeada sai quando some do BgDesk (com 15 s de folga para ela nascer) ou quando o
+        // BgDesk desliga.
+        let listed = w.desktop.as_ref().map(|d| lock(&d.layers).is_some()).unwrap_or(false);
+        let cache = &w.layers_cache;
+        for list in w.named.values_mut() {
+            list.retain(|n| {
+                bg_on
+                    && (!listed
+                        || n.seen.elapsed() < Duration::from_secs(15)
+                        || cache.iter().any(|l| l["key"].as_str() == Some(n.key.as_str())))
+            });
+        }
 
         // 4. As fontes de cada aba, na ordem: áreas de trabalho, depois navegadores.
         let mut sources_by_tab: HashMap<String, Vec<Source>> = HashMap::new();
@@ -760,6 +899,7 @@ impl Fontes {
                     last: s("last"),
                     last_ago_s: l["lastAgoMs"].as_u64().map(|ms| ms / 5000 * 5),
                     help: s("help"),
+                    area: named_keys.contains(key).then(|| key.clone()),
                     url: None,
                     page_title: None,
                 });
@@ -777,6 +917,7 @@ impl Fontes {
                     last: None,
                     last_ago_s: None,
                     help: None,
+                    area: None,
                     url,
                     page_title: title,
                 });
@@ -853,11 +994,6 @@ impl Fontes {
                 close = true;
             }
         }
-        let problems: HashMap<String, String> = per_tab
-            .iter()
-            .filter(|(_, tw)| tw.mcp_procs > 0 && tw.keys.is_empty() && !tw.scanning)
-            .map(|(tab, _)| (tab.clone(), "Não consegui identificar a camada do BgDesk desta sessão.".to_string()))
-            .collect();
         drop(guard);
 
         let mut p = lock(&self.public);

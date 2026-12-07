@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { createProjectTerminal } from "./project-terminal.js";
 
 // ------------------------------------------------------------------ terminal
 // Mesmo visual do Windows Terminal do usuário: Hack Nerd Font Mono 12 pt (16 px),
@@ -50,6 +51,10 @@ let IDLE_MS = 10 * 60_000;
 const MAX_UNUSED = 1;
 /** Varredura (OhMyGame: preview.js a cada 10 s). */
 const SWEEP_MS = 10_000;
+/** Terminal do projeto fora de vista, sem comando rodando, é liberado depois disso (docs/PROTOTIPO-FERRAMENTAS.md). */
+let SHELL_IDLE_MS = 5 * 60_000;
+/** Conferência dos comandos rodando nos terminais (aviso na aba e liberação). */
+const SHELL_POLL_MS = 3_000;
 /** Limite de quedas (OhMyGame, extension-hosts.js): 3 em 5 min, e a aba não reabre sozinha. */
 const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 5 * 60_000;
@@ -65,7 +70,7 @@ const metrics = []; // tempos de reabertura (lidos nos testes)
 function makeProject(folder) {
   // list: conversas do disco (chat_list); unseen: chats de fundo que terminaram sem ser vistos e
   // já saíram da aba.
-  return { id: `p${nextProjectId++}`, folder, current: null, list: null, unseen: new Set() };
+  return { id: `p${nextProjectId++}`, folder, current: null, list: null, unseen: new Set(), tool: "bgdesk", shell: null };
 }
 function chatsOf(p) {
   return tabs.filter((t) => t.project === p);
@@ -323,6 +328,7 @@ function copySelection(tab) {
 // Atalhos de aba iguais aos do Windows Terminal; Ctrl+W e Ctrl+T continuam com o pi. Chats:
 // Ctrl+Shift+N (novo, livre no pi: app.session.new não tem tecla) e Ctrl+Shift+E (conversas).
 function tabShortcut(e) {
+  if (e.key === "F6" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && active && panelVisible) return "tool-focus";
   if (!e.ctrlKey || e.altKey) return null;
   const k = e.key.toLowerCase();
   if (k === "tab") return e.shiftKey ? "prev" : "next";
@@ -342,6 +348,10 @@ function runShortcut(action) {
   else if (action === "jump") jumpToWaiting();
   else if (action === "close" && active) closeTab(active);
   else if (action === "panel") togglePanel();
+  else if (action === "tool-focus") {
+    if ($("panel").contains(document.activeElement)) active?.term?.focus();
+    else $(usingTerminal() ? "tool-terminal" : "tool-bgdesk").focus();
+  }
 }
 
 function handleTermKey(tab, e) {
@@ -426,7 +436,7 @@ async function startSession(tab, { resume = false } = {}) {
     });
     if (my !== tab.gen) return;
     tab.running = true;
-    if (tab === active) tab.term.focus();
+    if (tab === active && !tab.project.shell?.el.contains(document.activeElement)) tab.term.focus();
   } catch (err) {
     if (my !== tab.gen) return;
     tab.starting = false;
@@ -864,6 +874,7 @@ function activate(tab) {
   saveTabs();
   renderAll();
   updateWatch();
+  queueLayout();
 }
 
 function cycleTab(dir) {
@@ -932,29 +943,33 @@ function closeTab(tab) {
   if (tab) closeProject(tab.project);
 }
 
-// Fechar a aba do projeto encerra todos os chats dele; pergunta antes se algum estiver ocupado.
+// Fechar a aba encerra seus chats e o terminal manual, se tiver sido aberto.
 async function closeProject(project) {
   if (!project || !projects.includes(project)) return;
   const busy = chatsOf(project)
     .map((t) => [t, busyReasons(t)])
     .filter(([, r]) => r.length);
-  if (busy.length) {
+  // Terminal só parado no prompt não pergunta, como um chat ocioso.
+  const shellRunning = await shellBusy(project);
+  if (!projects.includes(project)) return;
+  if (busy.length || shellRunning.length) {
     const name = baseName(project.folder);
-    const what =
-      busy.length === 1 && chatsOf(project).length === 1
-        ? `Em “${name}”, ${busy[0][1].join(", ")}.`
-        : `Em “${name}”:\n\n${busy.map(([t, r]) => `• ${chatName(t)}: ${r.join(", ")}`).join("\n")}`;
+    const details = busy.length === 0 ? "" : busy.length === 1 && chatsOf(project).length === 1
+      ? `Em “${name}”, ${busy[0][1].join(", ")}.`
+      : `Em “${name}”:\n\n${busy.map(([t, r]) => `• ${chatName(t)}: ${r.join(", ")}`).join("\n")}`;
+    const what = [details, shellRunning.length && `O Terminal de “${name}” está rodando: ${shellRunning.join(", ")}.`].filter(Boolean).join("\n\n");
     const ok = await invoke("confirm", {
       title: "Fechar a aba",
-      message: `${what}\n\nFechar a aba encerra os estúdios dela. As conversas ficam salvas.`,
+      message: `${what}\n\nFechar a aba encerra ${shellRunning.length ? "o Terminal e " : ""}os estúdios dela. As conversas ficam salvas.`,
       ok: "Fechar a aba",
       cancel: "Cancelar",
     }).catch(() => false);
-    if (!ok) return active?.term?.focus();
+    if (!ok) return focusToolInput();
     if (!projects.includes(project)) return;
   }
   const wasActive = active?.project === project;
   if (wasActive) active = null;
+  project.shell?.dispose();
   for (const t of chatsOf(project)) dropUnit(t);
   if (chatMenuProject === project) closeChatMenu();
   const i = projects.indexOf(project);
@@ -968,22 +983,26 @@ async function closeProject(project) {
   renderAll();
 }
 
-// ---- fechar a janela: só pergunta se alguma aba estiver ocupada (decisão de produto 1)
+// ---- fechar a janela: avisa sobre conversas ocupadas e terminais que serão encerrados
 listen("close-requested", async () => {
   invoke("close_ack").catch(() => {});
   const busy = tabs.map((t) => [t, busyReasons(t)]).filter(([, r]) => r.length);
-  if (!busy.length) return invoke("app_exit").catch(() => {});
-  const lines = busy.map(([t, r]) => `• ${unitLabel(t)}: ${r.join(", ")}`).join("\n");
+  const shells = (await Promise.all(projects.map(async (p) => [p, await shellBusy(p)]))).filter(([, r]) => r.length);
+  if (!busy.length && !shells.length) return invoke("app_exit").catch(() => {});
+  const lines = [
+    ...busy.map(([t, r]) => `• ${unitLabel(t)}: ${r.join(", ")}`),
+    ...shells.map(([p, r]) => `• ${baseName(p.folder)}: Terminal rodando ${r.join(", ")}`),
+  ].join("\n");
   const ok = await invoke("confirm", {
     title: "Fechar o Estúdio",
-    message: `Há trabalho em andamento:\n\n${lines}\n\nFechar a janela encerra os estúdios. As conversas ficam salvas e as abas voltam ao reabrir.`,
+    message: `Antes de fechar:\n\n${lines}\n\nFechar a janela encerra ${shells.length ? "os terminais e " : ""}os estúdios. As conversas ficam salvas e as abas voltam ao reabrir.`,
     ok: "Fechar o Estúdio",
     cancel: "Cancelar",
   }).catch(() => false);
   if (ok) invoke("app_exit").catch(() => {});
   else {
     invoke("close_cancel").catch(() => {});
-    active?.term?.focus();
+    focusToolInput();
   }
 });
 
@@ -1077,9 +1096,11 @@ function menuKeys(menu, close) {
 }
 menuKeys($("menu"), closeMenu);
 menuKeys($("chat-menu"), closeChatMenu);
+menuKeys($("tool-menu"), closeToolMenu);
 document.addEventListener("mousedown", (e) => {
   if (!$("menu").hidden && !$("menu").contains(e.target) && !$("new-tab").contains(e.target)) closeMenu();
   if (!$("chat-menu").hidden && !$("chat-menu").contains(e.target) && !$("chat-btn").contains(e.target)) closeChatMenu();
+  if (!$("tool-menu").hidden && !$("tool-menu").contains(e.target) && !$("tool-add").contains(e.target)) closeToolMenu();
 });
 
 // ---- seletor de conversas do projeto ativo (docs/CHATS.md)
@@ -1247,7 +1268,230 @@ function applyPanelWidth(w) {
 
 function fitActive() {
   if (active?.term && !active.el.hidden) active.fit.fit();
+  if (panelVisible && usingTerminal()) active.project.shell?.fitIfVisible();
 }
+
+// O painel tem duas vistas por projeto, mas só o BgDesk acompanha a conversa ativa. A aba
+// Terminal só existe enquanto o terminal do projeto está aberto (abre pelo "+", fecha no ×).
+function usingTerminal() {
+  return active?.project.tool === "terminal" && !!active.project.shell;
+}
+
+// Motivo para não abrir o Terminal agora, ou "".
+function terminalBlocked() {
+  if (!active?.project) return "Abra um projeto para usar o Terminal";
+  if (snap.control || takeOpening) return "Volte ao painel do BgDesk antes de abrir o Terminal";
+  return "";
+}
+
+function focusToolInput() {
+  const shell = active?.project.shell;
+  if (panelVisible && usingTerminal() && shell) shell.focus();
+  else active?.term?.focus();
+}
+
+function shellInView(project) {
+  return panelVisible && active?.project === project && project.tool === "terminal" && !!project.shell;
+}
+
+// "Projeto Alfa › subpasta" quando o shell está dentro do projeto; senão, o caminho inteiro.
+function shellPlace(project, cwd) {
+  const root = project.folder.replace(/[\\/]+$/, "");
+  const name = baseName(project.folder);
+  if (!cwd || cwd.toLowerCase() === root.toLowerCase()) return [name, ""];
+  if (cwd.toLowerCase().startsWith(`${root.toLowerCase()}\\`)) return [name, ` › ${cwd.slice(root.length + 1).replaceAll("\\", " › ")}`];
+  return [cwd, ""];
+}
+
+function shellStatus(shell) {
+  if (!shell) return ["", ""];
+  if (shell.phase === "running" && !shell.ready) return ["Abrindo…", ""];
+  if (shell.phase === "running") return shell.activity.length ? [`Rodando: ${shell.activity.join(", ")}`, "busy"] : ["Pronto", ""];
+  return [({ idle: "", starting: "Abrindo…", exited: "Encerrado", failed: "Não abriu", released: "Liberado por falta de uso" })[shell.phase], ""];
+}
+
+function renderTools() {
+  const project = active?.project;
+  const terminal = usingTerminal();
+  $("tool-bgdesk-pane").hidden = terminal;
+  $("tool-terminal-pane").hidden = !terminal;
+  for (const [id, selected] of [["tool-bgdesk", !terminal], ["tool-terminal", terminal]]) {
+    $(id).setAttribute("aria-selected", String(selected));
+    $(id).tabIndex = selected ? 0 : -1;
+  }
+  const blocked = terminalBlocked();
+  $("tool-terminal").disabled = !!blocked;
+  $("tool-terminal").title = blocked || "Terminal na pasta do projeto";
+  $("tool-add").disabled = !project;
+  $("tool-terminal-wrap").hidden = !project?.shell;
+  if (!$("tool-menu").hidden) renderToolMenu();
+  const needsHelp = snap.sources.some((source) => source.help);
+  const badge = $("tool-bgdesk-badge");
+  badge.hidden = !terminal || !snap.sources.length;
+  badge.dataset.kind = needsHelp ? "needs" : "live";
+  badge.textContent = needsHelp ? "Precisa de você" : "Ao vivo";
+  const shell = project?.shell;
+  // Fora da aba Terminal, ela avisa o que acontece lá dentro.
+  const tBadge = $("tool-terminal-badge");
+  const running = shell?.phase === "running" && shell.activity.length;
+  tBadge.hidden = terminal || !(running || shell?.finished);
+  tBadge.dataset.kind = running ? "live" : "done";
+  tBadge.textContent = running ? "Rodando" : "Terminou";
+  $("shell-close").hidden = !shell;
+  for (const p of projects) {
+    if (!p.shell) continue;
+    p.shell.el.hidden = p !== project;
+    p.shell.setShown(shellInView(p));
+  }
+  if (!terminal) return;
+  if (shellInView(project)) shell?.seen();
+  const [place, rel] = shellPlace(project, shell.cwd);
+  $("shell-project").textContent = place;
+  if (rel) $("shell-project").append(Object.assign(document.createElement("span"), { className: "rel", textContent: rel }));
+  $("shell-project").title = `Pasta atual: ${shell.cwd ?? project.folder}`;
+  const [status, kind] = shellStatus(shell);
+  $("shell-status").textContent = status;
+  $("shell-status").title = status;
+  $("shell-status").dataset.kind = kind;
+  $("shell-error").hidden = !shell.problem;
+  $("shell-error").textContent = shell.problem;
+  $("shell-restart").hidden = !["failed", "exited", "released"].includes(shell.phase);
+  $("shell-restart").title = shell.phase === "released" && shell.cwd ? `Reabrir em ${shell.cwd} (Enter)` : "Reabrir na pasta do projeto (Enter)";
+}
+
+function createShell(project) {
+  project.shell = createProjectTerminal({
+    project, host: $("shell-host"), fontFamily: FONT, theme, onKey: handleTermKey, openLink,
+    onChange: () => { if (active?.project === project) renderTools(); },
+  });
+  return project.shell;
+}
+
+function openShell(project) {
+  const shell = project.shell ?? createShell(project);
+  renderPanel();
+  queueLayout();
+  if (shell.phase === "idle") shell.start();
+  shell.focus();
+}
+
+// Comandos rodando agora (conferência na hora, para o aviso de fechar não usar um estado velho).
+async function shellBusy(project) {
+  const shell = project.shell;
+  if (shell?.phase !== "running") return [];
+  return shell.refreshActivity(shellInView(project));
+}
+
+// Fechar sem comando rodando é imediato (nada se perde além da saída); com comando, pergunta.
+async function closeShell(project) {
+  if (!project?.shell) return;
+  const busy = await shellBusy(project);
+  if (busy.length) {
+    const ok = await invoke("confirm", {
+      title: "Fechar o Terminal",
+      message: `Ainda está rodando no Terminal de “${baseName(project.folder)}”: ${busy.join(", ")}.\n\nFechar o Terminal encerra esse processo.`,
+      ok: "Fechar o Terminal",
+      cancel: "Cancelar",
+    }).catch(() => false);
+    if (!ok) return focusToolInput();
+  }
+  if (!project.shell) return;
+  const wasInView = shellInView(project);
+  project.shell.dispose();
+  project.shell = null;
+  // A aba some e o painel volta ao BgDesk, como fechar uma aba no OpenBot.
+  project.tool = "bgdesk";
+  renderPanel();
+  updateWatch();
+  queueLayout();
+  if (wasInView) active?.term?.focus();
+}
+
+// ---- menu "+" das ferramentas
+function renderToolMenu() {
+  const item = $("tool-menu").querySelector('[data-tool="terminal"]');
+  const blocked = terminalBlocked();
+  item.disabled = !!blocked;
+  item.title = blocked || (active?.project.shell ? "Mostrar o terminal aberto" : "Abrir um PowerShell na pasta do projeto");
+  item.querySelector(".mi-when").textContent = active?.project.shell ? "aberto" : "";
+}
+function openToolMenu() {
+  const menu = $("tool-menu");
+  if (!menu.hidden) return closeToolMenu(true);
+  if (!active?.project) return;
+  closeMenu();
+  closeChatMenu();
+  renderToolMenu();
+  menu.hidden = false;
+  const r = $("tool-add").getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.bottom + 4}px`;
+  $("tool-add").setAttribute("aria-expanded", "true");
+  menu.querySelector(".menu-item:not(:disabled)")?.focus();
+}
+function closeToolMenu(refocus = false) {
+  if ($("tool-menu").hidden) return;
+  $("tool-menu").hidden = true;
+  $("tool-add").setAttribute("aria-expanded", "false");
+  if (refocus) $("tool-add").focus();
+}
+$("tool-add").addEventListener("click", openToolMenu);
+for (const item of $("tool-menu").querySelectorAll(".menu-item")) {
+  item.addEventListener("mousedown", (e) => e.preventDefault());
+  item.addEventListener("click", () => {
+    closeToolMenu();
+    selectPanelTool(item.dataset.tool);
+    if (item.dataset.tool === "bgdesk") $("tool-bgdesk").focus();
+  });
+}
+
+// A cada poucos segundos: o que roda em cada terminal e a liberação dos parados há 5 min fora de vista.
+async function pollShells() {
+  for (const p of projects) {
+    const shell = p.shell;
+    if (shell?.phase !== "running") continue;
+    const busy = await shell.refreshActivity(shellInView(p));
+    if (shellInView(p)) shell.seen();
+    else if (!busy.length && p.shell === shell && Date.now() - shell.lastUse >= SHELL_IDLE_MS) shell.release();
+  }
+}
+setInterval(() => void pollShells(), SHELL_POLL_MS);
+
+function selectPanelTool(tool) {
+  const project = active?.project;
+  if (!project || (tool === "terminal" && terminalBlocked())) return;
+  project.tool = tool;
+  if (tool === "terminal") openShell(project);
+  else renderPanel();
+  updateWatch();
+  queueLayout();
+}
+
+$("tool-bgdesk").addEventListener("click", () => selectPanelTool("bgdesk"));
+$("tool-terminal").addEventListener("click", () => selectPanelTool("terminal"));
+$("panel-tools").addEventListener("keydown", (e) => {
+  const terminal = $("tool-terminal");
+  const bgdesk = $("tool-bgdesk");
+  const next = e.key === "Home" ? bgdesk : e.key === "End" ? terminal :
+    (e.key === "ArrowRight" || e.key === "ArrowLeft") ? (document.activeElement === bgdesk ? terminal : bgdesk) : null;
+  if (next && !next.disabled && !next.closest("[hidden]")) {
+    e.preventDefault();
+    next.focus();
+  }
+});
+$("shell-restart").addEventListener("click", () => {
+  const shell = active?.project.shell;
+  shell?.start({ resume: shell.phase === "released" });
+  shell?.focus();
+});
+$("shell-close").addEventListener("click", () => closeShell(active?.project));
+$("tool-terminal").addEventListener("keydown", (e) => {
+  if (e.key === "Delete" && active?.project.shell) {
+    e.preventDefault();
+    closeShell(active.project);
+  }
+});
+listen("shell-exit", ({ payload }) => projects.find((p) => p.id === payload.project)?.shell?.onExit(payload));
 
 let layoutQueued = false;
 let booted = false; // nada é enviado antes de ler as preferências (senão "escondido" se perderia)
@@ -1308,8 +1552,9 @@ function setPanel(show, { user = false } = {}) {
   if (booted) {
     reportPanel({ persistVisible: user });
     queueLayout();
+    renderTools(); // o Terminal volta à vista: redesenha e conta como uso
   }
-  active?.term?.focus();
+  if (user) focusToolInput();
 }
 function togglePanel() {
   setPanel(!panelVisible, { user: true });
@@ -1319,6 +1564,8 @@ listen("toggle-panel", () => togglePanel());
 
 function autoShow(help) {
   if (panelVisible || (!help && ps.autoBlocked)) return;
+  if (active) active.project.tool = "bgdesk";
+  renderTools();
   setPanel(true);
 }
 
@@ -1362,6 +1609,8 @@ splitter.addEventListener("dblclick", () => {
 // ---- textos
 const KIND = { browser: "Navegador", desktop: "Área de trabalho" };
 function nameOf(src) {
+  // Área que o próprio projeto nomeou (ex.: "coleta"): o nome dela diz de onde vem a tela.
+  if (src.area) return `${KIND.desktop} · ${src.area}`;
   if (!ps.numbers.has(src.id)) ps.numbers.set(src.id, ++ps.counters[src.kind]);
   const n = ps.numbers.get(src.id);
   const many = ps.counters[src.kind] > 1;
@@ -1412,6 +1661,8 @@ const DESK_STATE = {
 // ---- desenho
 function renderPanel() {
   const ctl = snap.control;
+  if (ctl && takeOpening) setTakeOpening(false);
+  renderTools();
   const src = snap.sources.find((s) => s.id === ps.selected);
   $("control").hidden = !ctl;
   $("panel-live").hidden = !!ctl || !src;
@@ -1470,7 +1721,6 @@ function renderPanel() {
     $("help-box").hidden = !help;
     if (help) $("help-text").textContent = help;
     $("take-btn").hidden = src.kind !== "desktop" || snap.bgdesk !== "on";
-    if (ctl && takeOpening) setTakeOpening(false);
     $("stage").title =
       src.kind === "browser"
         ? "Só para assistir: o navegador é do agente."
@@ -1617,14 +1867,14 @@ function onSnapshot(s, replay = false) {
     if (!ps.pinned || !ids.has(ps.selected)) ps.selected = appeared.id;
     autoShow(false);
   }
-  // Pedido de ajuda: abre o painel (mesmo se o usuário o fechou) e o visualizador já na camada.
+  // Pedido de ajuda abre o visualizador, exceto se o usuário estiver no Terminal: ali só sinaliza.
   for (const src of s.sources) {
     if (src.kind !== "desktop") continue;
     if (src.help && ps.helpSeen.get(src.id) !== src.help) {
       ps.helpSeen.set(src.id, src.help);
       ps.selected = src.id;
       autoShow(true);
-      if (!s.control) invoke("panel_control", { source: src.id, reason: "help" }).catch(showPanelError);
+      if (!s.control && !usingTerminal()) openControl("help", { focus: false });
     } else if (!src.help) ps.helpSeen.delete(src.id);
   }
   if (!ps.selected || !ids.has(ps.selected)) {
@@ -1646,7 +1896,7 @@ function updateWatch() {
   if (!booted || dragging) return;
   const stage = $("stage");
   // Janela minimizada ou escondida: nada de quadros (o Rust também confere a janela).
-  const on = panelVisible && !document.hidden && !snap.control && !!ps.selected && !$("panel-live").hidden;
+  const on = panelVisible && !usingTerminal() && !document.hidden && !snap.control && !!ps.selected && !$("panel-live").hidden;
   const dpr = devicePixelRatio || 1;
   const w = on ? Math.round(stage.clientWidth * dpr) : 0;
   const h = on ? Math.round(stage.clientHeight * dpr) : 0;
@@ -1762,25 +2012,24 @@ function setTakeOpening(on) {
   clearTimeout(takeTimer);
   $("take-btn").disabled = on;
   $("help-open").disabled = on;
+  $("full-btn").disabled = on;
   $("take-btn").textContent = on ? "Abrindo…" : "Assumir o controle";
   if (on) takeTimer = setTimeout(() => setTakeOpening(false), 20000);
+  renderTools();
 }
-function openControl(reason) {
+function openControl(reason, { focus = true } = {}) {
   const src = snap.sources.find((s) => s.id === ps.selected);
-  if (!src || src.kind !== "desktop" || takeOpening) return;
+  if (usingTerminal() || takeOpening || (reason !== "full" && src?.kind !== "desktop")) return;
   setTakeOpening(true);
-  invoke("panel_control", { source: src.id, reason }).catch((e) => {
+  invoke("panel_control", { source: reason === "full" ? null : src.id, reason }).catch((e) => {
     setTakeOpening(false);
     showPanelError(e);
   });
-  active?.term?.focus();
+  if (focus) active?.term?.focus();
 }
 $("take-btn").addEventListener("click", () => openControl("control"));
 $("help-open").addEventListener("click", () => openControl("help"));
-$("full-btn").addEventListener("click", () => {
-  invoke("panel_control", { source: null, reason: "full" }).catch(showPanelError);
-  active?.term?.focus();
-});
+$("full-btn").addEventListener("click", () => openControl("full"));
 $("control-close").addEventListener("click", () => {
   invoke("panel_control_close").catch(() => {});
   active?.term?.focus();
@@ -1860,6 +2109,8 @@ globalThis.__TEST_BRIDGE__ = {
     panelVisible,
   }),
   setIdleMs: (ms) => (IDLE_MS = ms),
+  setShellIdleMs: (ms) => (SHELL_IDLE_MS = ms),
+  shells: () => projects.map((p) => ({ folder: p.folder, phase: p.shell?.phase ?? null, cwd: p.shell?.cwd ?? null, activity: p.shell?.activity ?? [], finished: !!p.shell?.finished })),
   sweep: () => sweep(),
   // Texto na tela do terminal de uma aba (só leitura).
   text: (id) => {

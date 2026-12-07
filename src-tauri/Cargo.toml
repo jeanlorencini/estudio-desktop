@@ -30,8 +30,12 @@ windows = { version = "0.62", features = [
   "Win32_System_Threading",
   "Wdk_System_Threading",
   "Win32_UI_Shell",
+  # Lista barata de PIDs (EnumProcesses): acha os `bgdesk call` curtos com uma área nomeada.
+  "Win32_System_ProcessStatus",
   # Janela à vista de verdade (IsWindowVisible/IsIconic): escondida por fora, o Tauri não percebe.
   "Win32_UI_WindowsAndMessaging",
+  # Colar com o botão direito no Terminal (o WebView2 bloqueia a leitura pelo JavaScript).
+  "Win32_System_DataExchange",
 ] }
 # Clientes do /ws do BgDesk e do DevTools do navegador do Playwright (só 127.0.0.1, sem TLS).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

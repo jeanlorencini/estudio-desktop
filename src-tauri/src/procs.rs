@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf, Prefix};
-use windows::core::PCWSTR;
-use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
+use windows::core::{PCWSTR, PWSTR};
+use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{CloseHandle, LocalFree, FILETIME, HANDLE, HLOCAL, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING};
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -15,9 +15,10 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Memory::{
     VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PAGE_GUARD, PAGE_NOACCESS,
 };
+use windows::Win32::System::ProcessStatus::EnumProcesses;
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ,
+    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Shell::CommandLineToArgvW;
 
@@ -196,6 +197,105 @@ pub fn is_bgdesk_mcp(args: &[String], exe: &Path) -> bool {
     same_exe && args.len() == 2 && args[1] == "mcp"
 }
 
+/// Área nomeada de um `<bgdesk.exe instalado> call <op> <json>`: o campo `layer` do JSON. É como um
+/// projeto roda o próprio trabalho numa área do BgDesk. A `main` (a CLI sem `layer`) e as chaves
+/// `agent-` (achadas na memória do `bgdesk.exe mcp`) ficam de fora.
+pub fn bgdesk_call_layer(args: &[String], exe: &Path) -> Option<String> {
+    let same_exe = args
+        .first()
+        .map(|a| PathBuf::from(a).to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy()))
+        .unwrap_or(false);
+    if !same_exe || args.len() < 4 || args[1] != "call" {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&args[3]).ok()?;
+    let key = v.get("layer")?.as_str()?;
+    let ok = !key.is_empty()
+        && key.len() <= 64
+        && key != "main"
+        && !key.starts_with("agent-")
+        && key.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
+    ok.then(|| key.to_string())
+}
+
+/// `ProcessBasicInformation`, declarado aqui para não puxar a feature `Win32_System_Kernel`.
+#[repr(C)]
+struct BasicInfo {
+    exit_status: i32,
+    peb: usize,
+    affinity: usize,
+    priority: i32,
+    pid: usize,
+    parent: usize,
+}
+
+/// PID do pai (o processo que o criou), sem foto da máquina inteira.
+fn parent_pid(h: &Handle) -> Option<u32> {
+    let mut info = std::mem::MaybeUninit::<BasicInfo>::zeroed();
+    let mut len = 0u32;
+    let size = std::mem::size_of::<BasicInfo>() as u32;
+    let status = unsafe { NtQueryInformationProcess(h.0, ProcessBasicInformation, info.as_mut_ptr().cast(), size, &mut len) };
+    if status.is_err() {
+        return None;
+    }
+    u32::try_from(unsafe { info.assume_init() }.parent).ok()
+}
+
+fn image_name(h: &Handle) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()? };
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    Path::new(&path).file_name().map(|n| n.to_string_lossy().to_lowercase())
+}
+
+/// `pid` (hora de criação `ctime`) descende de `root`. Cada pai precisa ter nascido antes do filho
+/// (PID reaproveitado não conta), e o host do BgDesk interrompe a subida: o que roda nas camadas
+/// dele não é de aba nenhuma, mesmo quando o host nasceu na árvore de uma aba.
+pub fn descends_from(pid: u32, ctime: u64, root: (u32, u64)) -> bool {
+    let (mut pid, mut ctime) = (pid, ctime);
+    for _ in 0..64 {
+        let Some(ppid) = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).and_then(|h| parent_pid(&h)) else { return false };
+        if ppid == 0 || ppid == pid {
+            return false;
+        }
+        let Some(h) = open(ppid, PROCESS_QUERY_LIMITED_INFORMATION) else { return false };
+        let Some(pc) = handle_ctime(&h).filter(|pc| *pc <= ctime) else { return false };
+        if (ppid, pc) == root {
+            return true;
+        }
+        if image_name(&h).as_deref() == Some(BGDESK_HOST) {
+            return false;
+        }
+        (pid, ctime) = (ppid, pc);
+    }
+    false
+}
+
+/// PIDs de todos os processos da máquina. Barato (~0,06 ms com ~560 processos): só a lista de
+/// números, sem nomes nem threads, ao contrário da foto completa de `snapshot` (16–19 ms).
+pub fn pids() -> Vec<u32> {
+    let mut buf = vec![0u32; 2048];
+    loop {
+        let mut needed = 0u32;
+        let bytes = (buf.len() * 4) as u32;
+        if unsafe { EnumProcesses(buf.as_mut_ptr(), bytes, &mut needed) }.is_err() {
+            return Vec::new();
+        }
+        // Lista cheia: pode ter cortado; tenta de novo com o dobro.
+        if needed < bytes {
+            buf.truncate(needed as usize / 4);
+            return buf;
+        }
+        buf = vec![0u32; buf.len() * 2];
+    }
+}
+
+/// Nome do executável do processo, em minúsculas (ex.: "bgdesk.exe").
+pub fn exe_name(pid: u32) -> Option<String> {
+    image_name(&open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?)
+}
+
 /// Procura `agent-` seguido de 8 hexadecimais (UTF-16) na memória privada do processo.
 /// É a chave da camada que cada `bgdesk.exe mcp` sorteia ao iniciar (ver DECISOES.md).
 pub fn scan_agent_keys(pid: u32) -> Vec<String> {
@@ -316,6 +416,43 @@ mod tests {
         assert!(is_bgdesk_mcp(&argv(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe mcp"), exe));
         assert!(!is_bgdesk_mcp(&argv(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe call windows"), exe));
         assert!(!is_bgdesk_mcp(&argv(r"C:\Temp\bgdesk.exe mcp"), exe));
+    }
+
+    #[test]
+    fn bgdesk_call_named_layer() {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe");
+        let call = |json: &str| {
+            let args = vec![exe.to_string_lossy().into_owned(), "call".into(), "launch".into(), json.into()];
+            bgdesk_call_layer(&args, exe)
+        };
+        assert_eq!(call(r#"{"layer":"coleta","command":"C:\\x.exe"}"#).as_deref(), Some("coleta"));
+        assert_eq!(call(r#"{"layer":"main"}"#), None);
+        assert_eq!(call(r#"{"layer":"agent-1234abcd"}"#), None);
+        assert_eq!(call(r#"{"layer":"a b"}"#), None);
+        assert_eq!(call(r#"{"command":"x"}"#), None);
+        assert_eq!(call("nada"), None);
+        assert_eq!(bgdesk_call_layer(&argv(r"C:\Users\x\AppData\Local\Programs\BgDesk\bgdesk.exe mcp"), exe), None);
+        let other = vec![r"C:\Temp\bgdesk.exe".into(), "call".into(), "launch".into(), r#"{"layer":"coleta"}"#.into()];
+        assert_eq!(bgdesk_call_layer(&other, exe), None);
+    }
+
+    #[test]
+    fn descends_from_follows_parents() {
+        let me = std::process::id();
+        let parent = snapshot().iter().find(|p| p.pid == me).map(|p| p.ppid).unwrap();
+        let (Some(mc), Some(pc)) = (creation_time(me), creation_time(parent)) else { return };
+        assert!(descends_from(me, mc, (parent, pc)));
+        assert!(!descends_from(me, mc, (parent, pc + 1)));
+        assert!(!descends_from(me, mc, (me, mc)));
+    }
+
+    #[test]
+    fn pids_and_names() {
+        let me = std::process::id();
+        let all = pids();
+        assert!(all.len() > 10 && all.contains(&me));
+        let name = exe_name(me).unwrap();
+        assert!(name.ends_with(".exe") && name == name.to_lowercase());
     }
 
     #[test]

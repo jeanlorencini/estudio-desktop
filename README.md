@@ -38,8 +38,11 @@ Credenciais, conversas, logs e estado pessoal não são instalados pelo clone. S
 ```powershell
 $perfil = "$env:USERPROFILE\.pi-estudio"
 $pi = "$perfil\runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js"
-node.exe $pi --agent-dir "$perfil\agent" mcp add bgdesk --exposure direct -- "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" mcp
+node.exe $pi --agent-dir "$perfil\agent" mcp add bgdesk --exposure direct --description "Entrada real e verificação em uma área privada do desktop Windows. O ask_user espera até 300 s por chamada; para esperar mais, chame de novo." -- "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" mcp
+node.exe -e 'const f=process.argv[1],j=require(f);j.mcpServers.bgdesk.timeout=330;require(`fs`).writeFileSync(f,JSON.stringify(j,null,2))' "$perfil\agent\mcp.json"
 ```
+
+A segunda linha dá ao BgDesk 330 s por chamada. Sem ela, o Pi corta o `ask_user` aos 60 s, e o BgDesk fica preso até o fim da espera.
 
 Sem BgDesk, o Pi ainda funciona; a captura e o controle do desktop ficam indisponíveis. `/mcp` mostra o estado dos servidores.
 

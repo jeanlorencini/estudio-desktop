@@ -23,7 +23,7 @@ const OSC_MAX: usize = 4096;
 pub struct PtySession {
     pub generation: u64,
     pub alive: Arc<AtomicBool>,
-    /// PID do cmd.exe da sessão: a raiz da árvore que o painel acompanha.
+    /// PID do processo raiz desta PTY, usado para identificar a árvore que será encerrada.
     pub pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
@@ -259,10 +259,6 @@ pub fn spawn(
     let script = estudio_cmd().filter(|p| p.is_file()).ok_or_else(|| {
         "Não encontrei o estúdio em %USERPROFILE%\\.local\\bin\\estudio.cmd.".to_string()
     })?;
-    let pair = native_pty_system()
-        .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
-        .map_err(|e| format!("Não consegui criar o terminal (ConPTY): {e}"))?;
-
     // Igual a digitar `estudio -c` num terminal: o .cmd roda pelo cmd.exe e repassa os argumentos ao pi.
     let mut cmd = CommandBuilder::new(cmd_exe());
     cmd.arg("/c");
@@ -292,10 +288,90 @@ pub fn spawn(
         cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
     }
 
+    let mut scanner = OscScanner::new(token);
+    run_pty(generation, cols, rows, cmd, "o estúdio", move |batch| {
+        for report in scanner.feed(&batch) {
+            on_report(report);
+        }
+        on_data(batch);
+    }, on_exit)
+}
+
+/// O prompt do usuário (do perfil dele ou o padrão) ganha só o aviso de pasta atual do Windows
+/// Terminal (OSC 9;9), para o Estúdio reabrir o terminal liberado na mesma pasta.
+const PS_PROMPT_HOOK: &str = r#"$global:__EstudioPrompt = $function:prompt
+function global:prompt {
+  $l = $ExecutionContext.SessionState.Path.CurrentLocation
+  $o = & $global:__EstudioPrompt
+  if ($l.Provider.Name -eq 'FileSystem') { "$([char]27)]9;9;`"$($l.ProviderPath)`"$([char]27)\" + ($o -join '') } else { $o }
+}"#;
+
+/// PowerShell 7 instalado (sistema, usuário ou PATH absoluto), como o Windows Terminal prefere.
+fn pwsh() -> Option<PathBuf> {
+    let mut found = ["ProgramFiles", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|v| absolute_env_dir(v))
+        .map(|d| if d.ends_with("Local") { d.join("Programs") } else { d })
+        .map(|d| d.join("PowerShell").join("7").join("pwsh.exe"))
+        .collect::<Vec<_>>();
+    if let Some(path) = std::env::var_os("PATH") {
+        found.extend(std::env::split_paths(&path).filter(|d| d.is_absolute()).map(|d| d.join("pwsh.exe")));
+    }
+    // O alias da Microsoft Store é um ponto de reanálise: só `symlink_metadata` o enxerga.
+    found.into_iter().find(|p| std::fs::symlink_metadata(p).is_ok())
+}
+
+fn encoded_command(script: &str) -> String {
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64::engine::general_purpose::STANDARD.encode(utf16)
+}
+
+/// Shell manual do projeto, sem o launcher nem os relatórios OSC do Pi. Usa o PowerShell 7 se
+/// houver, senão o Windows PowerShell, senão o cmd; o perfil do usuário carrega como num terminal comum.
+pub fn spawn_shell(
+    generation: u64,
+    folder: &std::path::Path,
+    cols: u16,
+    rows: u16,
+    on_data: impl FnMut(Vec<u8>) + Send + 'static,
+    on_exit: impl FnOnce(Option<u32>) + Send + 'static,
+) -> Result<PtySession, String> {
+    let cmd_path = cmd_exe();
+    let windows_ps = cmd_path.with_file_name("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    let powershell = pwsh().or_else(|| windows_ps.is_file().then_some(windows_ps));
+    let mut cmd = if let Some(ps) = powershell {
+        let mut cmd = CommandBuilder::new(ps);
+        cmd.args(["-NoLogo", "-NoExit", "-EncodedCommand"]);
+        cmd.arg(encoded_command(PS_PROMPT_HOOK));
+        cmd
+    } else {
+        let mut cmd = CommandBuilder::new(cmd_path);
+        cmd.arg("/d");
+        cmd.env("PROMPT", "$E]9;9;$P$E\\$P$G");
+        cmd
+    };
+    cmd.cwd(folder);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    run_pty(generation, cols, rows, cmd, "o terminal do projeto", on_data, on_exit)
+}
+
+fn run_pty(
+    generation: u64,
+    cols: u16,
+    rows: u16,
+    cmd: CommandBuilder,
+    subject: &str,
+    mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
+    on_exit: impl FnOnce(Option<u32>) + Send + 'static,
+) -> Result<PtySession, String> {
+    let pair = native_pty_system()
+        .openpty(PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 })
+        .map_err(|e| format!("Não consegui criar o terminal (ConPTY): {e}"))?;
     let mut child = pair
         .slave
         .spawn_command(cmd)
-        .map_err(|e| format!("Não consegui iniciar o estúdio: {e}"))?;
+        .map_err(|e| format!("Não consegui iniciar {subject}: {e}"))?;
     drop(pair.slave);
 
     let pid = child.process_id();
@@ -322,7 +398,6 @@ pub fn spawn(
         })
         .map_err(|e| e.to_string())?;
 
-    let mut scanner = OscScanner::new(token);
     std::thread::Builder::new()
         .name("pty-send".into())
         .spawn(move || {
@@ -335,9 +410,6 @@ pub fn spawn(
                         Err(RecvTimeoutError::Timeout) => break,
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
-                }
-                for r in scanner.feed(&batch) {
-                    on_report(r);
                 }
                 on_data(batch);
             }
