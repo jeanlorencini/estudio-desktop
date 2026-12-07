@@ -1,131 +1,137 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Estúdio Desktop: o terminal do agente e a tela que ele está testando, lado a lado numa janela">
+  <b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 <p align="center">
-  <b>Um app Windows para trabalhar com o agente <a href="https://github.com/earendil-works/pi">Pi</a>: a conversa num terminal real e, ao lado, o navegador ou o app que ele está testando, ao vivo.</b>
+  <img src="./assets/readme/hero.svg" width="100%" alt="Estúdio Desktop: the agent's terminal and the screen it is testing, side by side in one window">
 </p>
 
 <p align="center">
-  <a href="#por-que-o-estúdio">Por que o Estúdio</a> ·
-  <a href="#começar">Começar</a> ·
-  <a href="#o-que-ele-faz">O que ele faz</a> ·
-  <a href="#como-funciona">Como funciona</a> ·
+  <b>A Windows app for working with the <a href="https://github.com/earendil-works/pi">Pi</a> coding agent: the chat runs in a real terminal, and next to it you watch the browser or app the agent is testing, live.</b>
+</p>
+
+<p align="center">
+  <a href="#why-estúdio">Why Estúdio</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="docs/DESIGN.md">Design</a>
 </p>
 
 <p align="center">
-  <img src="./assets/readme/estudio-desktop.jpg" width="100%" alt="Captura do Estúdio Desktop: abas dos projetos cafeteria e api-pedidos no alto; à esquerda, o Pi clica nos botões pelo Playwright e confirma o total; à direita, o painel mostra a página da cafeteria com o total de R$ 31,00">
+  <img src="./assets/readme/estudio-desktop.jpg" width="100%" alt="Screenshot of Estúdio Desktop: tabs for the cafeteria and api-pedidos projects at the top; on the left, Pi clicks the buttons through Playwright and confirms the total; on the right, the panel shows the cafeteria page with a total of R$ 31.00">
   <br>
-  <sub>Captura real: pedimos ao agente que testasse uma página de pedidos. Ele clicou pelo Playwright, conferiu o total e, ao lado, o painel mostrou a mesma página.</sub>
+  <sub>Real screenshot: we asked the agent to test an ordering page. It clicked through Playwright and checked the total, while the panel showed the same page.</sub>
 </p>
 
-## Por que o Estúdio
+> [!NOTE]
+> The app interface is currently in Brazilian Portuguese. The agent replies in the language you write in.
 
-O modelo pode ser o mesmo que você usa no Claude Code ou no Codex. A diferença está no **método que vem junto em toda conversa** e na decisão de usar **um agente bem equipado em vez de uma fábrica de agentes**.
+## Why Estúdio
 
-### O que o agente faz sem você precisar pedir
+The model can be the same one you use in Claude Code or Codex. What changes is **the method that comes with every conversation**, and the choice of **one well-equipped agent instead of an agent factory**.
 
-Usando o Claude Code ou o Codex sem instruções próprias, cada item abaixo depende de você lembrar de pedir. No Estúdio, eles estão no [prompt do perfil](perfil/prompt.md) e nas [skills](perfil/skills) e valem em toda conversa:
+### What the agent does without being asked
 
-| Regra | Como o Estúdio trabalha |
+With Claude Code or Codex and no instructions of your own, each item below depends on you remembering to ask. In Estúdio, they live in the [profile prompt](perfil/prompt.md) and [skills](perfil/skills) and apply to every conversation:
+
+| Rule | How Estúdio works |
 | --- | --- |
-| **Teste de verdade** | Usa o app com entrada real e capturas de tela, porque "um build que passa não é um teste". Testa apps web pelo Playwright e apps Windows pelo BgDesk, numa área oculta que não toma a sua tela |
-| **Final honesto** | Termina com o que mudou, o que foi verificado e **o que ficou sem verificar** |
-| **Projeto novo completo** | Entrega documento de design, direção visual, arte integrada e o fluxo principal funcionando e testado, não um esboço |
-| **Projeto existente preservado** | Faz a menor mudança confiável, sem desfazer o que você mudou. Antes de editar, mapeia com o CodeGraph quem usa o código afetado |
-| **Design e usabilidade** | Envia o `docs/DESIGN.md` junto com cada mensagem e revisa as telas pelas heurísticas de Nielsen e pelos princípios de Norman |
-| **Contexto enxuto** | Mostra as skills de JavaScript, Rust, Python ou C++ só quando o projeto tem os arquivos delas |
-| **Feito para Windows** | Sobe servidores numa porta livre e os encerra pelo PID e pela hora de início, sem derrubar outro processo |
+| **Real testing** | Uses the app with real input and screenshots, because "a successful build alone is not a test". Tests web apps through Playwright and Windows apps through BgDesk, in a hidden desktop area that never takes over your screen |
+| **Honest wrap-up** | Ends with what changed, what was checked and **what was left unverified** |
+| **Complete new projects** | Delivers a design document, visual direction, integrated art and a main flow that works and has been tested, not a sketch |
+| **Existing projects preserved** | Makes the smallest reliable change without undoing your edits. Before editing, it maps who uses the affected code with CodeGraph |
+| **Design and usability** | Sends `docs/DESIGN.md` along with every message and reviews screens against Nielsen's heuristics and Norman's principles |
+| **Lean context** | Shows the JavaScript, Rust, Python or C++ skills only when the project has their files |
+| **Built for Windows** | Starts servers on a free port and stops them by PID and start time, without killing any other process |
 
-O método foi adaptado do OhMyGame, que cria jogos completos a partir de uma ideia curta. As mudanças relevantes no prompt e nas skills passam por uma [prova pareada](scripts/prova/LEIAME.md): mesmo modelo, mesmas tarefas e checagens ocultas, antes e depois.
+Relevant changes to the prompt and skills go through a [paired evaluation](scripts/prova/LEIAME.md): same model, same tasks and hidden checks, before and after.
 
-### Um agente, não uma fábrica
+### One agent, not a factory
 
-Testamos isso antes de decidir. Numa prova interna em dezembro de 2026, três tickets reais foram resolvidos por um agente só e por fluxos com mais agentes (orquestrador, implementador e revisor com Codex). A qualidade foi medida por testes ocultos que nenhum agente via.
+We tested this before deciding. In an internal trial in December 2026, three real tickets were solved by a single agent and by workflows with more agents (orchestrator, implementer and a Codex reviewer). Quality was measured with hidden tests that no agent could see.
 
 <p align="center">
-  <img src="./assets/readme/um-agente.svg" width="100%" alt="Prova interna com 3 tickets: o agente único passou em 60 de 81 testes ocultos, custou US$ 5,40 e levou 19,7 minutos; o fluxo com orquestrador, implementador e revisor passou em 62 de 81, custou US$ 13,62 mais o Codex e levou 93,9 minutos">
+  <img src="./assets/readme/um-agente.svg" width="100%" alt="Internal trial with 3 tickets: the single agent passed 60 of 81 hidden tests, cost US$ 5.40 and took 19.7 minutes; the orchestrator, implementer and reviewer workflow passed 62 of 81, cost US$ 13.62 plus Codex and took 93.9 minutes">
 </p>
 
-- Os 2 testes a mais do fluxo orquestrado provavelmente são ruído. No mesmo ticket, um modelo menor rodando sozinho passou em mais testes que o maior.
-- O fluxo orquestrado seguiu o processo pedido em só 2 das 3 execuções. Numa, pulou a revisão e fez um commit proibido.
-- Dois fluxos intermediários (testes antes da implementação; plano, revisão e ajuste) custaram de 1,5 a 2,1 vezes mais no primeiro ticket, sem ganho de qualidade.
+- The orchestrated workflow's 2 extra passing tests are most likely noise. On the same ticket, a smaller model working alone passed more tests than the larger one.
+- The orchestrated workflow followed the requested process in only 2 of 3 runs. In one, it skipped the review and made a forbidden commit.
+- Two intermediate workflows (tests before implementation; plan, review and fix) cost 1.5 to 2.1 times more on the first ticket, with no quality gain.
 
-Foi uma execução por fluxo em cada ticket, então a variância não foi medida. Os resultados batem com a pesquisa publicada:
+Each workflow ran once per ticket, so variance was not measured. The results match published research:
 
-| Estudo | O que encontrou |
+| Study | What it found |
 | --- | --- |
-| [When Are Parallel Subagents Effective for Coding?](https://arxiv.org/abs/2611.33893) (Lyu et al., 2026) | Em tarefas sorteadas, subagentes paralelos subiram a taxa de testes ocultos em só 1 a 5 pontos, com custo até **3,8×** maior. **Uma frase pedindo ao agente único que se conferisse** (sondar antes o programa de referência) **recuperou a maior parte do ganho**, por uma fração do custo. Uma replicação menor com Opus 5.5 no Claude Code mostrou padrões parecidos |
-| [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) (Google Research e DeepMind) | Em 260 configurações, o efeito de vários agentes foi de **+80,8%** em tarefas decomponíveis a **−70%** em planejamento sequencial. Tarefas com muitas ferramentas sofreram com o custo de coordenação |
-| [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (Anthropic, 2026) | Em várias implantações, **um agente com skills** frequentemente superou o desenho com subagentes em qualidade, muitas vezes com menos custo e latência |
-| [Single-Agent versus Multi-Agent LLM Systems for Automated Programming](https://liang-y-yu.github.io/publication/2025-10-01-paper-title-number-10) (Yu et al., 2025, submetido) | Em 133 problemas, o agente único acertou 98,50% e o sistema com vários agentes 97,74%, que levou **4×** mais tempo |
-| [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Mais de 1.600 execuções de 7 frameworks revelaram 14 modos de falha, entre eles desalinhamento entre agentes e verificação falha da entrega |
+| [When Are Parallel Subagents Effective for Coding?](https://arxiv.org/abs/2611.33893) (Lyu et al., 2026) | On randomly drawn tasks, parallel subagents raised hidden-test pass rates by only 1 to 5 points, at up to **3.8×** the cost. **One sentence telling the single agent to check itself** (probe the reference program first) **recovered most of that gain**, at a fraction of the cost. A smaller replication with Opus 5.5 on Claude Code showed similar patterns |
+| [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) (Google Research and DeepMind) | Across 260 configurations, the effect of multiple agents ranged from **+80.8%** on decomposable tasks to **−70%** on sequential planning. Tool-heavy tasks paid a coordination overhead |
+| [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (Anthropic, 2026) | Across several deployments, **a single agent with skills** frequently outperformed the subagent design on quality, often at lower cost and latency |
+| [Single-Agent versus Multi-Agent LLM Systems for Automated Programming](https://liang-y-yu.github.io/publication/2025-10-01-paper-title-number-10) (Yu et al., 2025, submitted) | On 133 problems, the single agent scored 98.50% and the multi-agent system 97.74%, while taking **4×** longer |
+| [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Over 1,600 traces from 7 frameworks revealed 14 failure modes, including misalignment between agents and weak verification of the result |
 
-Por isso o Estúdio segue a regra **um agente primeiro, vários quando compensa**. O agente principal planeja, implementa e verifica com contexto único, e a verificação que o primeiro estudo mostrou valer quase tanto quanto os subagentes já vem no prompt. Subagentes continuam disponíveis: os juízes de usabilidade e as revisões independentes rodam quando você pede ou quando a tarefa comprovadamente se divide.
+That is why Estúdio follows **single agent first, more agents when it pays off**. The main agent plans, implements and verifies with one shared context, and the self-checking that the first study found worth almost as much as subagents is already in the prompt. Subagents are still available: the usability judges and independent reviews run when you ask, or when a task clearly splits into independent parts.
 
-## O que ele faz
+## What it does
 
-- **Um projeto por aba, cada uma com o seu agente.** Deixe um projeto trabalhando e vá ver outro. Ao reabrir, cada aba retoma a conversa onde parou. <kbd>Ctrl+Shift+T</kbd> abre um projeto, <kbd>Ctrl+Tab</kbd> alterna e <kbd>Ctrl+Shift+N</kbd> começa outro chat no mesmo projeto.
-- **A tela do teste ao lado da conversa.** O painel mostra só o que o agente *desta* aba está usando: o navegador do Playwright, que roda escondido, ou a área do BgDesk onde ele testa um app Windows. <kbd>Ctrl+Shift+B</kbd> mostra ou recolhe o painel.
-- **Avisa quando o agente espera por você.** Uma pergunta, um login ou um pedido de ajuda marcam a aba e fazem o botão da barra de tarefas piscar se a janela estiver atrás de outra. Pelo painel, você assume o controle e devolve.
-- **Terminal do projeto.** No **+** do painel, um shell aberto na pasta do projeto (PowerShell 7, Windows PowerShell ou `cmd`) para rodar comandos sem atrapalhar o agente.
-- **Leve.** Abas paradas são soltas da memória e voltam pelo id da conversa. Com 3 abas vivas, o app ficou entre 112 e 114 MB de memória privada e no máximo 270 MB de commit ([medições](RELATORIO.md#ram)).
+- **One project per tab, each with its own agent.** Leave one project working and switch to another. When reopened, every tab resumes its conversation where it stopped. <kbd>Ctrl+Shift+T</kbd> opens a project, <kbd>Ctrl+Tab</kbd> switches tabs and <kbd>Ctrl+Shift+N</kbd> starts another chat in the same project.
+- **The test screen next to the chat.** The panel shows only what the agent in *this* tab is using: the hidden Playwright browser, or the BgDesk area where it tests a Windows app. <kbd>Ctrl+Shift+B</kbd> shows or hides the panel.
+- **Tells you when the agent is waiting.** A question, a login or a request for help marks the tab, and the taskbar button flashes if the window is behind another one. From the panel, you can take control and hand it back.
+- **Project terminal.** The panel's **+** opens a shell in the project folder (PowerShell 7, Windows PowerShell or `cmd`), so you can run commands without disturbing the agent.
+- **Light on memory.** Idle tabs are released from memory and come back through the conversation id. With 3 live tabs, the app used 112 to 114 MB of private memory and at most 270 MB of commit ([measurements, in Portuguese](RELATORIO.md#ram)).
 
-## Como funciona
+## How it works
 
 <p align="center">
-  <img src="./assets/readme/como-funciona.svg" width="100%" alt="Quatro etapas: aba do projeto, terminal real com o estudio.cmd, Pi com o perfil do Estúdio testando pelo Playwright ou pelo BgDesk, e o painel ao vivo">
+  <img src="./assets/readme/como-funciona.svg" width="100%" alt="Four steps: project tab, real terminal running estudio.cmd, Pi with the Estúdio profile testing through Playwright or BgDesk, and the live panel">
 </p>
 
-O Desktop é a janela (Tauri 2, xterm.js e ConPTY). O agente é o Pi com o **perfil do Estúdio**, versionado em [`perfil/`](perfil/NOTICE.md): prompt, skills, extensões e as [versões fixadas](perfil/runtime/package.json) do Pi, Session HUD, CodeGraph e Playwright MCP. O setup instala uma cópia desse perfil para cada conta do Windows.
+The Desktop app is the window (Tauri 2, xterm.js and ConPTY). The agent is Pi with the **Estúdio profile**, versioned in [`perfil/`](perfil/NOTICE.md): prompt, skills, extensions and [pinned versions](perfil/runtime/package.json) of Pi, Session HUD, CodeGraph and Playwright MCP. Setup installs a copy of this profile for each Windows account.
 
-## Começar
+## Getting started
 
-**Requisitos:** Windows 11 e Node.js **22.19 ou superior, de 64 bits** (recomendado: Node 24 LTS). Não precisa de administrador nem do Pi instalado globalmente.
+**Requirements:** Windows 11 and Node.js **22.19 or later, 64-bit** (Node 24 LTS recommended). No administrator rights and no global Pi install needed.
 
-### 1. Preparar o perfil
+### 1. Set up the profile
 
-Na raiz do clone, pelo PowerShell:
+From the root of the clone, in PowerShell:
 
 ```powershell
 npm.cmd run setup
 ```
 
-O setup instala o runtime privado em `%USERPROFILE%\.pi-estudio`, com os prompts, as skills, as extensões e o `estudio.cmd` que o Desktop usa.
+Setup installs the private runtime in `%USERPROFILE%\.pi-estudio`, with the prompts, skills, extensions and the `estudio.cmd` launcher the Desktop app uses.
 
-### 2. Instalar o aplicativo
+### 2. Install the app
 
-Se o Estúdio Desktop já estiver instalado, abra-o e escolha uma pasta de projeto. Para gerar o instalador, instale os [pré-requisitos do Tauri para Windows](https://v2.tauri.app/start/prerequisites/) (Rust, ferramentas C++ do Visual Studio e WebView2) e rode:
+If Estúdio Desktop is already installed, open it and pick a project folder. To build the installer, install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ build tools and WebView2) and run:
 
 ```powershell
 npm.cmd ci
 npm.cmd run build
 ```
 
-Rode o instalador NSIS gerado em `src-tauri/target/release/bundle/nsis/`.
+Run the NSIS installer generated in `src-tauri/target/release/bundle/nsis/`.
 
-### 3. Conectar um modelo
+### 3. Connect a model
 
-- **Qualquer provedor do Pi:** numa conversa, use `/login`. Escolha o modelo e o esforço no canto superior direito da caixa de texto. `/hud` alterna para o visual padrão.
-- **O padrão do Estúdio, Claude Opus 5.5 com esforço médio:** configure seu [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) local para servir `claude-opus-5-5` em `http://127.0.0.1:8317`, pela API Anthropic. Defina `ESTUDIO_CLIPROXY_API_KEY` nas variáveis de ambiente **da sua conta** e reabra o Desktop. Para outra rota, ajuste o `agent\models.json` **do perfil instalado**, não o [modelo versionado](perfil/agent/models.template.json).
+In a conversation, run `/login` to connect a subscription or API key from one of Pi's providers. Then pick the model and effort in the top-right corner of the input box. `/hud` switches back to Pi's default look.
 
 > [!IMPORTANT]
-> Credenciais, conversas, logs e estado pessoal não vêm do clone. Guarde chaves só na configuração local ou no ambiente, nunca no Git.
+> Credentials, conversations, logs and personal state never come from the clone. Keep keys in your local configuration or environment, never in Git.
 
-## Ferramentas de teste visual
+## Visual testing tools
 
-| Ferramenta | Para quê | Instalação |
+| Tool | Used for | Installation |
 | --- | --- | --- |
-| **Playwright MCP** | Apps web, no Microsoft Edge instalado, isolado e sem janela | Vem com o setup, sem baixar navegadores |
-| **BgDesk** | Apps Windows e automação de tela, teclado e mouse, numa área oculta do desktop | Instalação e login próprios |
+| **Playwright MCP** | Web apps, in your installed Microsoft Edge, isolated and windowless | Comes with setup; no browser download |
+| **BgDesk** | Windows apps and screen, keyboard and mouse automation, in a hidden desktop area | Separate install and sign-in |
 
-Sem o BgDesk, o Pi funciona normalmente, mas sem capturar nem controlar o desktop. `/mcp` mostra o estado dos servidores. Se o BgDesk já estiver em `%LOCALAPPDATA%\Programs\BgDesk\bgdesk.exe`, o setup o configura sozinho.
+Without BgDesk, Pi works normally but cannot capture or control the desktop. `/mcp` shows the server status. If BgDesk is already at `%LOCALAPPDATA%\Programs\BgDesk\bgdesk.exe`, setup configures it automatically.
 
 <details>
-<summary><b>Adicionar o BgDesk depois do setup</b></summary>
+<summary><b>Add BgDesk after setup</b></summary>
 
-Adicione o servidor ao perfil em uso e abra uma aba nova:
+Add the server to the profile in use and open a new tab:
 
 ```powershell
 $perfil = "$env:USERPROFILE\.pi-estudio"
@@ -134,36 +140,38 @@ node.exe $pi --agent-dir "$perfil\agent" mcp add bgdesk --exposure direct --desc
 node.exe -e 'const f=process.argv[1],j=require(f);j.mcpServers.bgdesk.timeout=330;require(`fs`).writeFileSync(f,JSON.stringify(j,null,2))' "$perfil\agent\mcp.json"
 ```
 
-A segunda linha dá ao BgDesk 330 s por chamada. Sem ela, o Pi corta o `ask_user` aos 60 s, e o BgDesk fica preso até o fim da espera.
+The second line gives BgDesk 330 s per call. Without it, Pi cuts `ask_user` off at 60 s and BgDesk stays blocked until the wait ends.
 
 </details>
 
-## Atualizar uma instalação existente
+## Updating an existing install
 
-Rodar `npm.cmd run setup` de novo reaproveita o runtime da mesma versão e só preenche arquivos que faltam. Ele nunca substitui suas preferências, o lançador nem as configurações em `%USERPROFILE%\.pi-estudio\agent`.
+Running `npm.cmd run setup` again reuses a runtime of the same version and only fills in missing files. It never replaces your preferences, the launcher or the settings in `%USERPROFILE%\.pi-estudio\agent`.
 
 <details>
-<summary><b>Trocar o lançador ou recuperar um runtime incompleto</b></summary>
+<summary><b>Switch the launcher or recover an incomplete runtime</b></summary>
 
-- **Usar o lançador deste clone:** feche o Estúdio, renomeie `%USERPROFILE%\.local\bin\estudio.cmd` para guardar uma cópia e rode o setup de novo.
-- **Runtime incompleto ou de outra versão:** feche o Desktop, renomeie só `%USERPROFILE%\.pi-estudio\runtime` e rode o setup de novo. Não apague o perfil inteiro.
+- **Use this clone's launcher:** close Estúdio, rename `%USERPROFILE%\.local\bin\estudio.cmd` to keep a copy and run setup again.
+- **Incomplete runtime or different version:** close the Desktop app, rename only `%USERPROFILE%\.pi-estudio\runtime` and run setup again. Do not delete the whole profile.
 
 </details>
 
-## Desenvolvimento
+## Development
 
 ```powershell
-npm.cmd run dev          # app em modo de desenvolvimento (precisa dos pré-requisitos do Tauri)
-npm.cmd run test:setup   # instala num perfil descartável e confere a preservação
+npm.cmd run dev          # app in development mode (needs the Tauri prerequisites)
+npm.cmd run test:setup   # installs into a throwaway profile and checks preservation
 ```
 
-| Documento | Assunto |
+The design notes are in Portuguese:
+
+| Document | Topic |
 | --- | --- |
-| [docs/DESIGN.md](docs/DESIGN.md) | Instalação a partir do clone: fluxo, limites e aceitação |
-| [docs/ABAS.md](docs/ABAS.md) · [docs/CHATS.md](docs/CHATS.md) | Abas de projeto, conversa retomada e vários chats |
-| [docs/PAINEL.md](docs/PAINEL.md) · [docs/AVISOS.md](docs/AVISOS.md) | Painel da sessão e aviso de "esperando você" |
-| [DECISOES.md](DECISOES.md) · [RELATORIO.md](RELATORIO.md) | Decisões técnicas, testes e memória medida |
+| [docs/DESIGN.md](docs/DESIGN.md) | Installing from a clone: flow, limits and acceptance |
+| [docs/ABAS.md](docs/ABAS.md) · [docs/CHATS.md](docs/CHATS.md) | Project tabs, resumed conversations and multiple chats |
+| [docs/PAINEL.md](docs/PAINEL.md) · [docs/AVISOS.md](docs/AVISOS.md) | Session panel and the "waiting for you" notice |
+| [DECISOES.md](DECISOES.md) · [RELATORIO.md](RELATORIO.md) | Technical decisions, tests and measured memory |
 
-## Licença
+## License
 
-[MIT](LICENSE). O perfil adapta o modo de trabalho do OhMyGame (Apache 2.0) e inclui código e skills de terceiros sob MIT. Essas partes mantêm as licenças originais, e a origem de cada uma está em [`perfil/NOTICE.md`](perfil/NOTICE.md).
+[MIT](LICENSE). Parts of the profile come from third-party projects and keep their original licenses. The origin of each one is listed in [`perfil/NOTICE.md`](perfil/NOTICE.md).
