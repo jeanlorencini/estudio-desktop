@@ -89,6 +89,7 @@ test("registra BgDesk apenas no caminho absoluto conhecido, quando instalado", (
   const { mcpServers } = JSON.parse(read(join(profile, "agent", "mcp.json")));
   assert.equal(mcpServers.bgdesk.command, binary);
   assert.deepEqual(mcpServers.bgdesk.args, ["mcp"]);
+  assert.equal(mcpServers.bgdesk.timeout, 330);
 });
 
 test("recusa perfil relativo antes de escrever arquivos", () => {

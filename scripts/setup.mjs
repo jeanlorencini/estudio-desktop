@@ -131,7 +131,9 @@ function mcpConfig(node, entries, bgdesk) {
       },
       ...(bgdesk ? { bgdesk: {
         command: bgdesk, args: ["mcp"], exposure: "direct",
-        description: "Entrada real e verificação em uma área privada do desktop Windows.",
+        // O Pi corta cada chamada MCP em 60 s; o ask_user espera 300 s por padrão.
+        timeout: 330,
+        description: "Entrada real e verificação em uma área privada do desktop Windows. O ask_user espera até 300 s por chamada; para esperar mais, chame de novo.",
       } } : {}),
     },
   };
