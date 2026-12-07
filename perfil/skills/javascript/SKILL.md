@@ -17,7 +17,6 @@ metadata:
 ## Windows Pitfalls
 
 - npm scripts run in `cmd.exe`: no `rm -rf`, `cp`, `&&`-chained `VAR=value cmd` or single-quoted arguments inside `package.json` scripts. Use Node scripts or tools the project already has.
-- Stopping a background dev server: killing the npm process leaves Vite or Node children alive and the port busy. Record the PID and stop the tree with `taskkill //PID <pid> //T //F`, then confirm the port is free.
 - Test runners default to watch mode in a terminal: use `npx vitest run` or `npx jest --watchAll=false`, never a bare `vitest`, which never returns.
 - Case-insensitive file system: an import whose case differs from the file name works here and breaks on Linux CI. Match case exactly.
 
