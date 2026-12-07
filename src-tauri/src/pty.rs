@@ -252,6 +252,7 @@ pub fn spawn(
     cols: u16,
     rows: u16,
     playwright_config: Option<&std::path::Path>,
+    bgdesk_session: &str,
     mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
     mut on_report: impl FnMut(Report) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
@@ -273,6 +274,7 @@ pub fn spawn(
     cmd.cwd(folder);
     // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
+    cmd.env("ESTUDIO_BGDESK_SESSION", bgdesk_session);
     cmd.env("PI_HYPERLINKS", "1");
     cmd.env("COLORTERM", "truecolor");
     // O pi informa o estado (working, blocked, done...) e a sessão em uso: ajustes documentados

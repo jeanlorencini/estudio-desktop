@@ -1,6 +1,6 @@
 [package]
 name = "estudio-desktop"
-version = "0.4.0"
+version = "0.5.0"
 description = "Estúdio Desktop: o estúdio (pi) e o visualizador do BgDesk numa janela"
 edition = "2021"
 
@@ -17,7 +17,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
+tempfile = "3"
 url = "2"
 # Ganchos nativos do WebView2 no painel (mesmas versões usadas pelo wry).
 webview2-com = "0.39"
@@ -30,6 +31,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Threading",
   "Wdk_System_Threading",
   "Win32_UI_Shell",
+  # ReplaceFileW preserva as permissões do mcp.json na inclusão opcional do BgDesk.
+  "Win32_Storage_FileSystem",
   # Lista barata de PIDs (EnumProcesses): acha os `bgdesk call` curtos com uma área nomeada.
   "Win32_System_ProcessStatus",
   # Janela à vista de verdade (IsWindowVisible/IsIconic): escondida por fora, o Tauri não percebe.

@@ -129,12 +129,7 @@ function mcpConfig(node, entries, bgdesk) {
         command: node, args: [entries.codegraph, "serve", "--mcp"],
         exposure: "direct", description: "Exploração do código e dos seus usos antes de editar.",
       },
-      ...(bgdesk ? { bgdesk: {
-        command: bgdesk, args: ["mcp"], exposure: "direct",
-        // O Pi corta cada chamada MCP em 60 s; o ask_user espera 300 s por padrão.
-        timeout: 330,
-        description: "Entrada real e verificação em uma área privada do desktop Windows. O ask_user espera até 300 s por chamada; para esperar mais, chame de novo.",
-      } } : {}),
+      ...(bgdesk ? { bgdesk: { command: bgdesk, ...readJson(fileURLToPath(new URL("../components/bgdesk/server.json", import.meta.url))) } } : {}),
     },
   };
 }

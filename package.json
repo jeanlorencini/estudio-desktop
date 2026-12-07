@@ -1,13 +1,14 @@
 {
   "name": "estudio-desktop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "test:setup": "node --test scripts/setup.test.mjs",
     "dev": "tauri dev",
-    "build": "tauri build",
+    "bgdesk:prepare": "node scripts/prepare-bgdesk.mjs",
+    "build": "npm run bgdesk:prepare && tauri build",
     "web:dev": "vite",
     "web:build": "vite build",
     "tauri": "tauri"

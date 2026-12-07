@@ -1,0 +1,6 @@
+{
+  "args": ["mcp"],
+  "exposure": "direct",
+  "timeout": 330,
+  "description": "Entrada real e verificação em uma área privada do desktop Windows. O ask_user espera até 300 s por chamada; para esperar mais, chame de novo."
+}

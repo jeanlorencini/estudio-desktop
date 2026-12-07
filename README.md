@@ -89,7 +89,7 @@ The Desktop app is the window (Tauri 2, xterm.js and ConPTY). The agent is Pi wi
 
 ## Getting started
 
-**Requirements:** Windows 11 and Node.js **22.19 or later, 64-bit** (Node 24 LTS recommended). No administrator rights and no global Pi install needed.
+**Requirements:** Windows 11 and Node.js **22.19 or later, 64-bit** (Node 24 LTS recommended). Installing the profile and Desktop app requires neither administrator rights nor a global Pi install.
 
 ### 1. Set up the profile
 
@@ -103,7 +103,9 @@ Setup installs the private runtime in `%USERPROFILE%\.pi-estudio`, with the prom
 
 ### 2. Install the app
 
-If Estúdio Desktop is already installed, open it and pick a project folder. To build the installer, install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ build tools and WebView2) and run:
+The Estúdio Desktop 0.5.0 x64 installer includes BgDesk as an option. **If you already use an older BgDesk and want each test area linked directly to its tab**, start with the [migration steps](#migrate-an-existing-bgdesk-install) so you only need to run the installer once.
+
+To **build** the installer from a clone, install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ build tools and WebView2) and the [component's .NET SDK](components/bgdesk/global.json). Set `ESTUDIO_DOTNET` to the SDK's `dotnet.exe` if it is not on PATH. Run:
 
 ```powershell
 npm.cmd ci
@@ -124,25 +126,27 @@ In a conversation, run `/login` to connect a subscription or API key from one of
 | Tool | Used for | Installation |
 | --- | --- | --- |
 | **Playwright MCP** | Web apps, in your installed Microsoft Edge, isolated and windowless | Comes with setup; no browser download |
-| **BgDesk** | Windows apps and screen, keyboard and mouse automation, in a hidden desktop area | Separate install and sign-in |
+| **BgDesk** | Windows apps and screen, keyboard and mouse automation, in a hidden desktop area | Optional Desktop installer component, runtime included |
 
-Without BgDesk, Pi works normally but cannot capture or control the desktop. `/mcp` shows the server status. If BgDesk is already at `%LOCALAPPDATA%\Programs\BgDesk\bgdesk.exe`, setup configures it automatically.
+When the installer asks **“Incluir testes de aplicativos Windows?”** (include Windows app tests):
 
-<details>
-<summary><b>Add BgDesk after setup</b></summary>
+- **Only testing web apps?** Select **Não** (No). Playwright stays available and nothing is removed.
+- **No BgDesk installed yet?** Select **Sim** (Yes). The bundled version keeps **End session** and links each test area to the tab that created it, including areas opened by subagents. There is no separate switch to turn this on.
+- **Already have BgDesk?** **Sim** reuses a recognized version without interrupting sessions. With the public 2.0.0 release or the earlier “End session” build, the panel still uses the old matching method. To switch, follow the [migration steps](#migrate-an-existing-bgdesk-install). An unrecognized copy is never overwritten.
 
-Add the server to the profile in use and open a new tab:
+With **Sim**, the installer adds `bgdesk` only if it is missing from your existing MCP configuration. If you do not have a Pi profile yet, set it up as described in step 1. In a new tab, `/mcp` shows whether the tool is available.
 
-```powershell
-$perfil = "$env:USERPROFILE\.pi-estudio"
-$pi = "$perfil\runtime\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js"
-node.exe $pi --agent-dir "$perfil\agent" mcp add bgdesk --exposure direct --description "Entrada real e verificação em uma área privada do desktop Windows. O ask_user espera até 300 s por chamada; para esperar mais, chame de novo." -- "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" mcp
-node.exe -e 'const f=process.argv[1],j=require(f);j.mcpServers.bgdesk.timeout=330;require(`fs`).writeFileSync(f,JSON.stringify(j,null,2))' "$perfil\agent\mcp.json"
-```
+**First use on a new Windows PC:** enable background sessions once in an elevated PowerShell: `& "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" enable`. At the first connection, Windows asks for the **account password**, not a PIN. Estúdio does not receive that password.
 
-The second line gives BgDesk 330 s per call. Without it, Pi cuts `ask_user` off at 60 s and BgDesk stays blocked until the wait ends.
+### Migrate an existing BgDesk install
 
-</details>
+To switch from an older version to the one bundled with Estúdio, make the backup **before running the installer**:
+
+1. Save work in all BgDesk areas, then close Estúdio and any other clients using those areas. From the BgDesk icon in the system tray, select **Exit**.
+2. In File Explorer, open `%LOCALAPPDATA%\Programs` and rename **only the program folder** from `BgDesk` to `BgDesk-backup` (or another unused name). **Do not move `%LOCALAPPDATA%\BgDesk`**: that folder contains user data.
+3. Run the 0.5.0 installer and select **Sim**. Open Estúdio and start a new tab: its panel now uses direct per-tab association. You do not need to rerun Pi setup or edit your existing profile.
+
+Silent installation only includes the component with `/BGDESK`. Uninstalling Estúdio leaves the shared BgDesk installation in place. See [component provenance](components/bgdesk/ORIGEM.md).
 
 ## Updating an existing install
 

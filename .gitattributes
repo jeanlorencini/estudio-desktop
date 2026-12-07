@@ -2,3 +2,7 @@
 perfil/skills/** -text whitespace=cr-at-eol
 perfil/estudio.cmd text eol=crlf
 scripts/prova/*.sh text eol=lf
+
+# Manter os avisos do SDK .NET byte a byte, inclusive os espaços da licença original.
+components/bgdesk/licenses/*.txt -text whitespace=cr-at-eol
+components/bgdesk/licenses/DOTNET-LICENSE.txt whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
