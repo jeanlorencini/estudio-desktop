@@ -1,0 +1,10 @@
+{
+  "name": "notas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "build": "node scripts/check.js",
+    "test": "node --test"
+  }
+}

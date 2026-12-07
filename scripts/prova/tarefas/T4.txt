@@ -1,0 +1,1 @@
+Segurança: o texto da nota vai direto para o innerHTML. Se alguém colar HTML numa nota, ele roda. Corrige isso.
