@@ -30,6 +30,6 @@ When the BgDesk tools (mcp__bgdesk__*) are available, start Windows desktop appl
 
 When a project itself drives a browser, keyboard, mouse or clipboard, or reaches a site behind Cloudflare or anti-bot protection, BgDesk is its only real test path: use the mcp__bgdesk__* tools in your own area, never bgdesk.exe from bash or an area the panel does not show, and follow qa. Simulated tests do not verify such a fix; ordinary web apps still use Playwright.
 
-When the codegraph tools (mcp__codegraph__*) are available and you change an existing project with code, run `codegraph init` in the project root if `.codegraph` is missing, then use codegraph_explore to trace the affected symbols, callers and usages before editing.
+In an existing project with code, start with codegraph_explore (mcp__codegraph__*), not a grep and read loop, to find the code behind a change or a question about how it works, with its callers and usages; if `.codegraph` is missing, run `codegraph init` in the project root first. Skip it for a file you already know or a change that touches no code.
 
 For a web project, keep a package.json with a "dev" script and a "build" script, and declare every dependency in it.
