@@ -6,6 +6,8 @@ set "PI=%ESTUDIO%\runtime\@@PI@@"
 set "CODEGRAPH=%ESTUDIO%\runtime\@@CODEGRAPH@@"
 if not exist "%NODE%" goto :incompleto
 if not exist "%PI%" goto :incompleto
+rem A versao do Pi vem do lockfile do runtime; o Estudio atualiza, nao o aviso do Pi.
+set "PI_SKIP_VERSION_CHECK=1"
 
 rem As instrucoes do usuario entram depois das nativas, como no OhMyGame.
 set "MINHAS=%ESTUDIO%\minhas-instrucoes.md"

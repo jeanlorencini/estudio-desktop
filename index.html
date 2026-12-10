@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Estúdio</title>
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/addons.css" />
   </head>
   <body>
     <header id="topbar">
@@ -31,6 +32,10 @@
       <span id="src-status" class="status" data-state="none" role="status" aria-live="polite">
         <i class="dot"></i><span id="src-status-text">Nada visual agora</span>
       </span>
+      <button id="addons-btn" type="button" class="bar-btn" aria-label="Configurações: Complementos do projeto" aria-haspopup="dialog" aria-controls="addons-dialog" title="Configurações: Complementos do projeto" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h4m4 0h4M2 11h7m4 0h1" /><circle cx="8" cy="5" r="2" /><circle cx="11" cy="11" r="2" /></svg>
+        <span>Complementos</span>
+      </button>
       <button id="panel-btn" class="bar-btn" aria-pressed="true" aria-controls="panel" title="Mostrar ou recolher as ferramentas (Ctrl+Shift+B). Com o painel aberto, F6 alterna o foco.">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
         <span>Ferramentas</span><kbd>Ctrl+Shift+B</kbd>
@@ -71,7 +76,10 @@
 
       <aside id="panel" aria-label="Ferramentas do projeto">
         <div id="panel-tools" role="tablist" aria-label="Ferramentas do projeto">
-          <button id="tool-bgdesk" class="tool-tab" type="button" role="tab" aria-controls="tool-bgdesk-pane" aria-selected="true">
+          <button id="tool-trail" class="tool-tab" type="button" role="tab" aria-controls="tool-trail-pane" aria-selected="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-trail" /></svg><span>Acompanhamento</span>
+          </button>
+          <button id="tool-bgdesk" class="tool-tab" type="button" role="tab" aria-controls="tool-bgdesk-pane" aria-selected="false" tabindex="-1">
             <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-desktop" /></svg><span>BgDesk</span>
             <span id="tool-bgdesk-badge" class="badge" hidden></span>
           </button>
@@ -88,7 +96,24 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
           </button>
         </div>
-        <section id="tool-bgdesk-pane" class="tool-pane" role="tabpanel" aria-labelledby="tool-bgdesk">
+        <section id="tool-trail-pane" class="tool-pane" role="tabpanel" aria-labelledby="tool-trail" tabindex="0">
+          <div class="trail-body">
+            <section id="trail-notice" hidden>
+              <h2 id="trail-state"></h2><p id="trail-note" hidden></p>
+              <button id="trail-question" class="secondary" type="button" hidden>Ir à pergunta no Pi</button>
+            </section>
+            <section id="trail-plan" hidden>
+              <header>
+                <div><h2>Etapas da tarefa</h2><span id="trail-meta"></span></div>
+                <button id="trail-toggle" class="secondary small" type="button" aria-controls="trail-rows" aria-expanded="false" hidden>Plano completo</button>
+              </header>
+              <p id="trail-complete" hidden>Plano concluído</p>
+              <ol id="trail-rows" class="trail-list"></ol>
+            </section>
+            <button id="trail-screen" type="button" class="link" hidden>Ver tela da sessão</button>
+          </div>
+        </section>
+        <section id="tool-bgdesk-pane" class="tool-pane" role="tabpanel" aria-labelledby="tool-bgdesk" hidden>
         <div id="panel-live" hidden>
           <div id="panel-head">
             <div id="tabs" role="tablist" aria-label="Telas desta sessão" hidden></div>
@@ -173,6 +198,9 @@
     </div>
 
     <div id="tool-menu" role="menu" aria-label="Ferramentas do projeto" hidden>
+      <button class="menu-item" role="menuitem" data-tool="trail">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-trail" /></svg><span class="mi-name">Acompanhamento</span>
+      </button>
       <button class="menu-item" role="menuitem" data-tool="bgdesk">
         <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-desktop" /></svg>
         <span class="mi-name">BgDesk</span>
@@ -184,6 +212,7 @@
     </div>
 
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-trail" viewBox="0 0 16 16"><circle cx="3.5" cy="3.5" r="1.6"/><circle cx="3.5" cy="12.5" r="1.6"/><path d="M3.5 5.1v5.8M8 3.5h6M8 8h4M8 12.5h6"/></symbol>
       <symbol id="i-browser" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M1.5 5.5h13M4 4h.01M6 4h.01" /></symbol>
       <symbol id="i-desktop" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" /><path d="M5.5 13.5h5M8 11v2.5" /></symbol>
       <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="m4 5 2.5 3L4 11m4.5 0H12" /></symbol>
@@ -193,6 +222,7 @@
       <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.5 10.2A5 5 0 0 1 5.8 3.5a5 5 0 1 0 6.7 6.7z" /></symbol>
     </svg>
 
+    <dialog id="addons-dialog" aria-labelledby="addons-title" aria-describedby="addons-target"></dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

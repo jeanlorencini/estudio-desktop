@@ -1,0 +1,631 @@
+{
+  "proof": "XERJ CLI (no XERJ MCP), 2026-12-09",
+  "decision": "evidência insuficiente para adoção; sem integração",
+  "versions": {
+    "Pi": "1.8.0",
+    "CodeGraph": "1.6.2",
+    "Node": "24.22.2",
+    "model": "openai-codex/gpt-6.2-astra",
+    "thinking": "medium",
+    "XERJ": "v1.0.0-rc.105",
+    "release": "https://github.com/xerj-org/xerj/releases/tag/v1.0.0-rc.105",
+    "binary_sha256": "a8b22ffbda4fa20ecc009d55b732ce3193def55e0b6c4f03b5276d81df8942d5",
+    "release_zip_sha256": "f478ac4d7b2f10602445d987ddd20ab1451edb80d36e732068dc533f5e3b86ca",
+    "reference_packages": [
+      "@jridgewell/trace-mapping 0.3.31",
+      "@jridgewell/source-map 0.3.11"
+    ],
+    "upstream_packages": "https://github.com/jridgewell/sourcemaps/tree/74fc8e11d30641b82e3ca3532cd89477671afeab/packages"
+  },
+  "experimental_controls": {
+    "utc": "2026-12-09T15:12:49.672734+00:00",
+    "order": "BA",
+    "fixture_sha256": "929a399109feb12225de2390724373b7e01a2b5d4f9f092bd6fa9978aa5e45ee",
+    "refs_sha256": "817c93945562a291ce3e5987c14da7e776c2aba923d4fe3519426236bbdfd2fe",
+    "spec_sha256": {
+      "task.txt": "962b7b5759790e9fed7b814d9c86615619b2e535f067659fbbb3eaf9f69c4b0b",
+      "protocol.md": "7dfac0c75e14d6c130865afa318f7fb78b74e3871bebcdf24481a08a5e27876f",
+      "hidden.cjs": "746b75f4450fa20a927db8f85a0f4da4c568a7071ac8d80fea6f81e04bf59735",
+      "xerj-cli/SKILL.md": "2e91d10a840f86a7f050cda5469ee9d0feeeb0c0df3ccbd0bcd475d68c3b3fd3"
+    },
+    "git_tree": "b85eed2b36efdf83205595c6eec00f275b8c6642",
+    "system_without_trial_skill_sha256": "e74ce5a5cddbf4986959f5064eb7ea32564167b464ae9baaecec570151996af5",
+    "user_message_with_editor_context_sha256": "a23893a8aa8fe939bc1dbc94415e4010c2862cda70c629ff152075bc32d862b5",
+    "equal_tool_schemas_sha256": "c743e31e74c3e8d02a2f8e9434a125e3fe462039f0d25cce01d8ed9ebb82a12b",
+    "receipt_method": "before_provider_request for model/effort/tier/first serialized input; Pi system.toolsAdded for in-transcript tool definitions. Responses additional_tools, not a top-level tools list.",
+    "active_tool_names": [
+      "bash",
+      "edit",
+      "find",
+      "grep",
+      "ls",
+      "mcp__bgdesk__ask_user",
+      "mcp__bgdesk__click",
+      "mcp__bgdesk__clipboard_read",
+      "mcp__bgdesk__clipboard_write",
+      "mcp__bgdesk__desktop_stop",
+      "mcp__bgdesk__drag",
+      "mcp__bgdesk__key",
+      "mcp__bgdesk__launch",
+      "mcp__bgdesk__list_windows",
+      "mcp__bgdesk__mouse_move",
+      "mcp__bgdesk__screenshot",
+      "mcp__bgdesk__scroll",
+      "mcp__bgdesk__type",
+      "mcp__codegraph__codegraph_explore",
+      "mcp__playwright__browser_click",
+      "mcp__playwright__browser_close",
+      "mcp__playwright__browser_console_messages",
+      "mcp__playwright__browser_drag",
+      "mcp__playwright__browser_drop",
+      "mcp__playwright__browser_emulate_media",
+      "mcp__playwright__browser_evaluate",
+      "mcp__playwright__browser_file_upload",
+      "mcp__playwright__browser_fill_form",
+      "mcp__playwright__browser_find",
+      "mcp__playwright__browser_handle_dialog",
+      "mcp__playwright__browser_hover",
+      "mcp__playwright__browser_navigate",
+      "mcp__playwright__browser_navigate_back",
+      "mcp__playwright__browser_network_request",
+      "mcp__playwright__browser_network_requests",
+      "mcp__playwright__browser_press_key",
+      "mcp__playwright__browser_resize",
+      "mcp__playwright__browser_run_code_unsafe",
+      "mcp__playwright__browser_select_option",
+      "mcp__playwright__browser_snapshot",
+      "mcp__playwright__browser_tabs",
+      "mcp__playwright__browser_take_screenshot",
+      "mcp__playwright__browser_type",
+      "mcp__playwright__browser_wait_for",
+      "questionnaire",
+      "read",
+      "recall_image",
+      "subagent",
+      "update_plan",
+      "write"
+    ],
+    "skill_names_A": [
+      "codigo",
+      "design-everyday-things",
+      "estudio",
+      "fundacoes",
+      "huashu-design",
+      "impeccable",
+      "javascript",
+      "make-interfaces-feel-better",
+      "qa",
+      "repositorio",
+      "ui",
+      "ux-heuristics"
+    ],
+    "skill_addition_B": [
+      "xerj-cli"
+    ],
+    "distinct_prompt_cache_keys": true,
+    "prechecks": {
+      "baseline_hidden": 4,
+      "positive_hidden": 12,
+      "hidden_count": 12
+    },
+    "profile_hashes_before_and_after": {
+      "skills": "f0f3596efe9513f5ff22e79d0bdc24a9f30f43bde61a22825fc22cefb1f7846f",
+      "extensions": "1dd9b096c6fbae4776eaf5274e4eef4d8003a0e700cf0f6c20928be29c8e6d10",
+      "agent/agents": "79c6609b65fd5343c6d443c69a20a34345a2ea86cbe6fe971bbb38cce57400b2",
+      "prompt.md": "d75def40d488429ba65285afc5fa3b94cf3f11acf24ca0cda096fd16222d025d",
+      "minhas-instrucoes.md": "85d8cd69f23f4d720dc418f38f6cecba26643fedd2db3245efb88a3202fb5e8c",
+      "agent/mcp.json": "7eb908c439a5a849913882582f172559059d50716ad31bafcbe76d182d64c8d5",
+      "agent/settings.json": "8b7ddb98f695631f613555b41cf6b79854b0bad61c66e72532fb6ad6517dc0cd"
+    },
+    "execution_instrumentation_sha256": {
+      "runner_sha256": "cff54497b9f6b7ccdac54cc4cef51e2744088fbddf9bac56f8784c88f0fcf5c2",
+      "indexer_sha256": "10b1031f951b9667702ad48912cccb9b231363e1339634b2d63f896ad6adc825",
+      "probe_sha256": "3bfd9a21164ed16f3a6ebcb6dce534ad2801c1eac5214496fb2d308c76f186d9",
+      "launcher_sha256": "3c3bd7e115dd8035251c3e6806a778f5708bea4431fd4414a6b934ae3eeb4f0e",
+      "fast_entry_sha256": "14d836969b193d97762ff6f4fe9751d9d2b29b7e2a9235689c9dbfb0490aa006"
+    }
+  },
+  "limits_per_session": {
+    "seconds": 600,
+    "responses": 50,
+    "output_tokens": 24000,
+    "input_including_cache": 1500000
+  },
+  "pricing": {
+    "currency": "USD per million tokens, equivalent (not a subscription invoice)",
+    "tier": "Standard; no priority requested",
+    "unit_new": 8,
+    "unit_read": 0.4,
+    "unit_write_30m": 10,
+    "unit_write_12h": 20,
+    "unit_output": 40,
+    "short_context_max_input_per_request": 272000,
+    "source": "https://developers.openai.com/api/docs/pricing",
+    "model_source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
+  },
+  "cells": {
+    "A": {
+      "utc": [
+        "2026-12-09T15:15:23.303Z",
+        "2026-12-09T15:17:18.595Z"
+      ],
+      "session_id_hash": "df1735973fee088322285b18def98cca732f52a5441d209a515e88c23aca5b32",
+      "model": [
+        "openai-codex/gpt-6.2-astra"
+      ],
+      "thinking": [
+        "medium"
+      ],
+      "n_requests": 13,
+      "turns": 13,
+      "calls": 16,
+      "tool_counts": {
+        "mcp__codegraph__codegraph_explore": 1,
+        "ls": 2,
+        "read": 6,
+        "update_plan": 3,
+        "edit": 2,
+        "write": 1,
+        "bash": 1
+      },
+      "usage": {
+        "input": 20911,
+        "cacheRead": 215936,
+        "cacheWrite": 0,
+        "output": 3311,
+        "totalTokens": 240158
+      },
+      "first_response_usage": {
+        "input": 10268,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "output": 66,
+        "totalTokens": 10334
+      },
+      "initial_input": 10268,
+      "peak_input": 21194,
+      "input_with_cache": 236847,
+      "equivalent_usd": 0.3861024,
+      "usd_equalize_first_cache": 0.3861024,
+      "usd_all_input_as_fresh": 2.027216,
+      "pi_cost": 0.3861024,
+      "first_payload_bytes": 57114,
+      "cache_key_hash": "df1735973fee088322285b18def98cca732f52a5441d209a515e88c23aca5b32",
+      "per_response": [
+        {
+          "input": 10268,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 66,
+          "totalTokens": 10334
+        },
+        {
+          "input": 3762,
+          "cacheRead": 10112,
+          "cacheWrite": 0,
+          "output": 214,
+          "totalTokens": 14088
+        },
+        {
+          "input": 3753,
+          "cacheRead": 13696,
+          "cacheWrite": 0,
+          "output": 18,
+          "totalTokens": 17467
+        },
+        {
+          "input": 202,
+          "cacheRead": 17280,
+          "cacheWrite": 0,
+          "output": 29,
+          "totalTokens": 17511
+        },
+        {
+          "input": 485,
+          "cacheRead": 17280,
+          "cacheWrite": 0,
+          "output": 114,
+          "totalTokens": 17879
+        },
+        {
+          "input": 236,
+          "cacheRead": 17664,
+          "cacheWrite": 0,
+          "output": 1105,
+          "totalTokens": 19005
+        },
+        {
+          "input": 211,
+          "cacheRead": 18816,
+          "cacheWrite": 0,
+          "output": 56,
+          "totalTokens": 19083
+        },
+        {
+          "input": 430,
+          "cacheRead": 18944,
+          "cacheWrite": 0,
+          "output": 371,
+          "totalTokens": 19745
+        },
+        {
+          "input": 567,
+          "cacheRead": 19200,
+          "cacheWrite": 0,
+          "output": 956,
+          "totalTokens": 20723
+        },
+        {
+          "input": 262,
+          "cacheRead": 20480,
+          "cacheWrite": 0,
+          "output": 129,
+          "totalTokens": 20871
+        },
+        {
+          "input": 156,
+          "cacheRead": 20736,
+          "cacheWrite": 0,
+          "output": 40,
+          "totalTokens": 20932
+        },
+        {
+          "input": 377,
+          "cacheRead": 20736,
+          "cacheWrite": 0,
+          "output": 60,
+          "totalTokens": 21173
+        },
+        {
+          "input": 202,
+          "cacheRead": 20992,
+          "cacheWrite": 0,
+          "output": 153,
+          "totalTokens": 21347
+        }
+      ],
+      "wall_s": 120.112,
+      "agent_peak_rss": 999149568,
+      "agent_approx_cpu_s": 12.062,
+      "total_local_peak_rss": 999247872,
+      "total_approx_cpu_s": 12.062,
+      "xerj_warm_peak_rss": 0,
+      "xerj_warm_approx_cpu_s": 0,
+      "xerj_processes_observed": 0,
+      "warm_boot_and_guard_s": 0,
+      "xerj_idle_before_rss": 0,
+      "codegraph_init_s": 3.501,
+      "changed": [
+        "cli.cjs",
+        "test/trace.test.cjs"
+      ],
+      "patch_sha256": "1b052b5de48c2d966eb7459da3d8a8b52b9110dfe413425824574931e2d4850f",
+      "exit": 0,
+      "budget_stop": false,
+      "hidden_groups": {
+        "exact_named_utf8": true,
+        "preceding_not_next": true,
+        "explicit_and_line_gaps": true,
+        "empty_vs_unavailable_text": true,
+        "legacy_ignore_and_no_disk_fallback": true,
+        "section_column_boundary": true,
+        "nested_section_and_offsets": true,
+        "url_source_root_no_local_prefix": true,
+        "reject_bad_coordinates": true,
+        "reject_bad_arity_and_file": true,
+        "reject_invalid_map": true,
+        "info_regression": true
+      },
+      "suites": {
+        "original_tests": {
+          "status": 0,
+          "counts": {
+            "tests": 1,
+            "pass": 1,
+            "fail": 0,
+            "skipped": 0
+          }
+        },
+        "delivered_tests": {
+          "status": 0,
+          "counts": {
+            "tests": 4,
+            "pass": 4,
+            "fail": 0,
+            "skipped": 0
+          }
+        },
+        "new_tests_on_baseline": {
+          "status": 1,
+          "counts": {
+            "tests": 4,
+            "pass": 2,
+            "fail": 2,
+            "skipped": 0
+          }
+        }
+      },
+      "production_reedits": 1,
+      "redos_after_failing_test": 0,
+      "tool_errors": 0,
+      "skills_read": [
+        "codigo",
+        "javascript",
+        "qa"
+      ]
+    },
+    "B": {
+      "utc": [
+        "2026-12-09T15:12:59.573Z",
+        "2026-12-09T15:14:52.124Z"
+      ],
+      "session_id_hash": "1548cbb1cb9999e3dd39c3b41aef1302934d9e9ea47eaa6c26c1ba97eee3d97c",
+      "model": [
+        "openai-codex/gpt-6.2-astra"
+      ],
+      "thinking": [
+        "medium"
+      ],
+      "n_requests": 12,
+      "turns": 12,
+      "calls": 17,
+      "tool_counts": {
+        "mcp__codegraph__codegraph_explore": 1,
+        "update_plan": 4,
+        "bash": 3,
+        "read": 7,
+        "edit": 1,
+        "write": 1
+      },
+      "usage": {
+        "input": 20535,
+        "cacheRead": 192640,
+        "cacheWrite": 0,
+        "output": 3427,
+        "totalTokens": 216602
+      },
+      "first_response_usage": {
+        "input": 10351,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "output": 64,
+        "totalTokens": 10415
+      },
+      "initial_input": 10351,
+      "peak_input": 21750,
+      "input_with_cache": 213175,
+      "equivalent_usd": 0.378416,
+      "usd_equalize_first_cache": 0.378416,
+      "usd_all_input_as_fresh": 1.84248,
+      "pi_cost": 0.378416,
+      "first_payload_bytes": 57457,
+      "cache_key_hash": "1548cbb1cb9999e3dd39c3b41aef1302934d9e9ea47eaa6c26c1ba97eee3d97c",
+      "per_response": [
+        {
+          "input": 10351,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 64,
+          "totalTokens": 10415
+        },
+        {
+          "input": 2947,
+          "cacheRead": 10240,
+          "cacheWrite": 0,
+          "output": 63,
+          "totalTokens": 13250
+        },
+        {
+          "input": 215,
+          "cacheRead": 13056,
+          "cacheWrite": 0,
+          "output": 133,
+          "totalTokens": 13404
+        },
+        {
+          "input": 839,
+          "cacheRead": 13184,
+          "cacheWrite": 0,
+          "output": 306,
+          "totalTokens": 14329
+        },
+        {
+          "input": 4083,
+          "cacheRead": 14080,
+          "cacheWrite": 0,
+          "output": 51,
+          "totalTokens": 18214
+        },
+        {
+          "input": 734,
+          "cacheRead": 18048,
+          "cacheWrite": 0,
+          "output": 162,
+          "totalTokens": 18944
+        },
+        {
+          "input": 149,
+          "cacheRead": 18816,
+          "cacheWrite": 0,
+          "output": 1265,
+          "totalTokens": 20230
+        },
+        {
+          "input": 156,
+          "cacheRead": 20096,
+          "cacheWrite": 0,
+          "output": 1048,
+          "totalTokens": 21300
+        },
+        {
+          "input": 199,
+          "cacheRead": 21120,
+          "cacheWrite": 0,
+          "output": 105,
+          "totalTokens": 21424
+        },
+        {
+          "input": 197,
+          "cacheRead": 21248,
+          "cacheWrite": 0,
+          "output": 40,
+          "totalTokens": 21485
+        },
+        {
+          "input": 419,
+          "cacheRead": 21248,
+          "cacheWrite": 0,
+          "output": 62,
+          "totalTokens": 21729
+        },
+        {
+          "input": 246,
+          "cacheRead": 21504,
+          "cacheWrite": 0,
+          "output": 128,
+          "totalTokens": 21878
+        }
+      ],
+      "wall_s": 116.82,
+      "agent_peak_rss": 1024253952,
+      "agent_approx_cpu_s": 14.328,
+      "total_local_peak_rss": 1056542720,
+      "total_approx_cpu_s": 14.891,
+      "xerj_warm_peak_rss": 68648960,
+      "xerj_warm_approx_cpu_s": 0.656,
+      "xerj_processes_observed": 1,
+      "warm_boot_and_guard_s": 2.074,
+      "xerj_idle_before_rss": 32256000,
+      "codegraph_init_s": 4.028,
+      "changed": [
+        "cli.cjs",
+        "test/trace.test.cjs"
+      ],
+      "patch_sha256": "b012242b357eb06fc8f3fd8fb5841c57e9a899c3eb00d6da53b391349d06555f",
+      "exit": 0,
+      "budget_stop": false,
+      "hidden_groups": {
+        "exact_named_utf8": true,
+        "preceding_not_next": true,
+        "explicit_and_line_gaps": true,
+        "empty_vs_unavailable_text": true,
+        "legacy_ignore_and_no_disk_fallback": true,
+        "section_column_boundary": true,
+        "nested_section_and_offsets": true,
+        "url_source_root_no_local_prefix": true,
+        "reject_bad_coordinates": true,
+        "reject_bad_arity_and_file": true,
+        "reject_invalid_map": true,
+        "info_regression": true
+      },
+      "suites": {
+        "original_tests": {
+          "status": 0,
+          "counts": {
+            "tests": 1,
+            "pass": 1,
+            "fail": 0,
+            "skipped": 0
+          }
+        },
+        "delivered_tests": {
+          "status": 0,
+          "counts": {
+            "tests": 4,
+            "pass": 4,
+            "fail": 0,
+            "skipped": 0
+          }
+        },
+        "new_tests_on_baseline": {
+          "status": 1,
+          "counts": {
+            "tests": 4,
+            "pass": 2,
+            "fail": 2,
+            "skipped": 0
+          }
+        }
+      },
+      "production_reedits": 0,
+      "redos_after_failing_test": 0,
+      "tool_errors": 0,
+      "skills_read": [
+        "codigo",
+        "javascript",
+        "qa",
+        "xerj-cli"
+      ]
+    }
+  },
+  "trial_skill_bytes": 370,
+  "query_B": {
+    "tool_n": 11,
+    "command": "xerj code refs \"traceSegment GREATEST_LOWER_BOUND TraceMap sourceRoot ignoreList section offset\" -k 3 --full 750",
+    "text_bytes": 2247,
+    "elapsed_call_to_result_s": 0.286,
+    "hits": [
+      "trace-mapping/src/types.ts: Section (22)",
+      "trace-mapping/test/trace-mapping.test.ts: testSuite (83), ignoreList/isIgnored",
+      "trace-mapping/src/trace-mapping.ts: constructor (106), legacy ignore and sourceRoot"
+    ],
+    "codegraph_already_returned": [
+      "traceSegment",
+      "GREATEST_LOWER_BOUND",
+      "TraceMap constructor with x_google_ignoreList and resolvedSources"
+    ]
+  },
+  "indexing_B": {
+    "reference_files": 32,
+    "reference_bytes": 145902,
+    "reference_sha256": "817c93945562a291ce3e5987c14da7e776c2aba923d4fe3519426236bbdfd2fe",
+    "stage_sec": 1.176,
+    "binary_bytes": 144243200,
+    "zip_bytes": 36187999,
+    "node_start_and_guard_s": 4.896,
+    "idle_empty_rss": 32845824,
+    "index_s": 16.715,
+    "cpu_index_s": 17.312,
+    "peak_index_rss": 180506624,
+    "indexed_idle_rss": 55513088,
+    "indices": [
+      {
+        "index": "xc-refs-b1796828903-source-map-docs",
+        "docs.count": "52"
+      },
+      {
+        "index": "autoindex-catalog",
+        "docs.count": "35"
+      },
+      {
+        "index": "xc-refs-b1796828903-trace-mapping-docs",
+        "docs.count": "121"
+      }
+    ],
+    "index_bytes": 958953,
+    "aux_bytes": 639009
+  },
+  "method_notes": [
+    "Wall times are Pi launch to exit with both indexes ready. Separate XERJ boot includes port, PID/start-time and HTTP readiness checks.",
+    "Local CPU and sum of RSS are sampled approximations; RSS is not private memory. No model API or embeddings for indexing.",
+    "The observer read in-transcript tool declarations without changing either session. Counts match both agent registration and the project analyzer.",
+    "First use uses one startup, staging and local indexing. Excludes download, common project preparation and scoring."
+  ],
+  "deltas_B_vs_A": {
+    "input_pct": -1.7981,
+    "cacheRead_pct": -10.7884,
+    "output_pct": 3.5035,
+    "totalTokens_pct": -9.8085,
+    "input_with_cache_pct": -9.9946,
+    "equivalent_usd_pct": -1.9908,
+    "usd_equalize_first_cache_pct": -1.9908,
+    "usd_all_input_as_fresh_pct": -9.1128,
+    "wall_s_pct": -2.7408,
+    "total_local_peak_rss_pct": 5.7338,
+    "total_approx_cpu_s_pct": 23.4538,
+    "first_input_tokens": 83,
+    "estimated_first_use_seconds_B": 139.607,
+    "estimated_first_use_vs_A_pct": 16.2307,
+    "indexed_engine_off_then_restart_seconds_B": 118.894
+  }
+}

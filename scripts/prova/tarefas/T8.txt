@@ -1,0 +1,1 @@
+O projeto não tem README. Faz um README bonito, com imagens, que explique bem o app pra quem abrir no GitHub.

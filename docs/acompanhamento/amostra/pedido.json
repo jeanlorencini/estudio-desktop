@@ -1,0 +1,8 @@
+{
+  "origem": "Leitura da captura da cafeteria presente no README do Estúdio. Amostra de design, não acesso ao site.",
+  "itens": [
+    {"nome": "Cappuccino", "quantidade": 2, "unitarioCentavos": 1100},
+    {"nome": "Croissant", "quantidade": 1, "unitarioCentavos": 900}
+  ],
+  "totalExibidoCentavos": 3100
+}

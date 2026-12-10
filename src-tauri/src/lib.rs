@@ -1,4 +1,8 @@
+// Só o cadastro usa o gravador legado; seus leitores/seletores continuam cobertos pelos testes de compatibilidade.
+#[cfg_attr(not(test), allow(dead_code))]
+mod addons;
 mod bgdesk;
+mod catalog;
 mod config;
 mod fontes;
 mod panel_native;
@@ -6,6 +10,7 @@ mod procs;
 mod project_shell;
 mod pty;
 mod recentes;
+mod trail;
 
 use config::{ConfigStore, TabCfg};
 use fontes::{ControlMode, Fontes, Snapshot, Watch};
@@ -42,6 +47,7 @@ struct Panel {
 
 struct AppState {
     config: Mutex<ConfigStore>,
+    addons: Mutex<addons::Library>,
     /// Uma sessão do estúdio por aba (id da aba criado na interface).
     ptys: Mutex<HashMap<String, pty::PtySession>>,
     /// Terminal manual do projeto, fora da árvore do Pi e do painel visual.
@@ -412,15 +418,35 @@ impl Drop for PickGuard<'_> {
     }
 }
 
+impl AppState {
+    fn addons(&self) -> Result<std::sync::MutexGuard<'_, addons::Library>, String> {
+        self.addons.lock().map_err(|_| "Não foi possível acessar a biblioteca de complementos.".to_string())
+    }
+}
+
 #[tauri::command]
-async fn pick_folder(webview: Webview, app: AppHandle) -> Result<Option<String>, String> {
+async fn addons_add(webview: Webview, app: AppHandle, folder: String, draft: addons::Draft) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // A lista legada pode conter URLs e argumentos privados. Só o catálogo prepara itens para exibição.
+        app.state::<AppState>().addons()?.add(&folder, draft).map(drop)
+    }).await.map_err(|_| "Não consegui concluir o cadastro do complemento.")?
+}
+
+#[tauri::command]
+async fn pick_folder(webview: Webview, app: AppHandle, purpose: Option<String>) -> Result<Option<String>, String> {
     ensure_ui(&webview)?;
     let state = app.state::<AppState>();
     if state.picking.swap(true, Ordering::SeqCst) {
         return Err("O seletor de pasta já está aberto.".into());
     }
     let _guard = PickGuard(&state.picking);
-    let mut dialog = app.dialog().file().set_title("Escolha a pasta do projeto");
+    let title = match purpose.as_deref() {
+        Some("skill") => "Escolha a pasta que contém SKILL.md",
+        Some("addons") => "Escolha a pasta de complementos para incluir no catálogo",
+        _ => "Escolha a pasta do projeto",
+    };
+    let mut dialog = app.dialog().file().set_title(title);
     if let Some(last) = state.config.lock().unwrap().data.recent.first().map(|r| r.folder.clone()) {
         dialog = dialog.set_directory(last);
     }
@@ -557,9 +583,11 @@ fn pty_start(
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     ensure_ui(&webview)?;
-    if !std::path::Path::new(&folder).is_dir() {
-        return Err(format!("A pasta não existe mais: {folder}"));
+    let project = std::path::Path::new(&folder);
+    if !project.is_absolute() || !project.is_dir() {
+        return Err("A pasta do projeto não está disponível. Abra uma pasta válida.".into());
     }
+    let (preload, store) = catalog::pi_paths(&app)?;
     let state = app.state::<AppState>();
     // Encerra a sessão anterior desta aba fora desta thread (fechar o ConPTY pode demorar).
     if let Some(old) = state.ptys.lock().unwrap().remove(&tab) {
@@ -588,6 +616,8 @@ fn pty_start(
         rows,
         playwright.as_deref(),
         &bgdesk_session,
+        &preload,
+        &store,
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
@@ -596,6 +626,20 @@ fn pty_start(
                 pty::Report::Status(s) => TabEvent { tab: tab_report.clone(), generation, state: Some(s), session_id: None, code: None, kind: None, message: None },
                 pty::Report::Blocked { kind, message } => {
                     TabEvent { tab: tab_report.clone(), generation, state: Some("blocked".into()), session_id: None, code: None, kind, message }
+                }
+                pty::Report::Addons { pid, revision, trusted } => {
+                    if in_tree(&root_report, pid) {
+                        let ev = serde_json::json!({ "tab": tab_report, "generation": generation, "revision": revision, "trusted": trusted });
+                        let _ = app_report.emit_to(EventTarget::webview(UI), "pty-addons", ev);
+                    }
+                    return;
+                }
+                pty::Report::Plan { pid, plan } => {
+                    if in_tree(&root_report, pid) {
+                        let ev = serde_json::json!({ "tab": tab_report, "generation": generation, "plan": plan });
+                        let _ = app_report.emit_to(EventTarget::webview(UI), "pty-plan", ev);
+                    }
+                    return;
                 }
                 pty::Report::Session { pid, id } => {
                     // Só vale o relatório do pi desta aba (assinado com o token dela e vindo da árvore dela).
@@ -924,6 +968,12 @@ pub fn run() {
             tabs_save,
             recent_list,
             chat_list,
+            catalog::addons_catalog,
+            catalog::addons_choose,
+            catalog::addons_root,
+            catalog::addons_github_preview,
+            catalog::addons_github_install,
+            addons_add,
             attention,
             pick_folder,
             confirm,
@@ -955,11 +1005,13 @@ pub fn run() {
         .setup(|app| {
             let profile = profile_dir();
             let config_dir = profile.clone().or_else(|| app.path().app_config_dir().ok());
+            let addons = Mutex::new(addons::Library::new(config_dir.clone()));
             let store = ConfigStore::load(config_dir);
             let playwright_config = store.dir().and_then(|d| write_playwright_config(&d));
             let webview_dir = profile.map(|p| p.join("WebView2"));
             app.manage(AppState {
                 config: Mutex::new(store),
+                addons,
                 ptys: Mutex::new(HashMap::new()),
                 shells: Mutex::new(HashMap::new()),
                 panel: Mutex::new(Panel::default()),

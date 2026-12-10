@@ -1,0 +1,1103 @@
+{
+ "data": "2026-12-09",
+ "order": [
+  "F-A-1",
+  "F-B-1",
+  "D-B-1",
+  "D-A-1"
+ ],
+ "model": "cliproxy/claude-opus-5-5",
+ "thinking": "medium",
+ "pi": "1.8.0",
+ "codegraph": "1.6.2",
+ "node": "24.22.2",
+ "python": "3.12.13",
+ "xerj": "1.0.0-rc.105 Windows x86_64",
+ "xerj_zip_sha256": "f478ac4d7b2f10602445d987ddd20ab1451edb80d36e732068dc533f5e3b86ca",
+ "budget_per_cell": {
+  "wall_s": 540,
+  "turns": 40,
+  "input_including_cache": 1200000,
+  "output": 18000
+ },
+ "price_usd_per_million": {
+  "fresh": 4,
+  "cache_write_5m": 5,
+  "cache_write_1h": 8,
+  "cache_read": 0.2,
+  "output": 20
+ },
+ "price_source": "https://platform.claude.com/docs/en/about-claude/pricing",
+ "cost_basis": "USD equivalente padrão só do modelo, não fatura. cacheWrite1h é subconjunto de cacheWrite. CPU e disco locais não convertidos em preço real.",
+ "pre_registration": {
+  "frozen_utc": "2026-12-09T14:10:04.022462+00:00",
+  "sha256": {
+   "D.txt": "740cf8495e2d2f504bdb11f2f5700cf1b395dfac9d76f00bbc6a3ee040f5bc33",
+   "F.txt": "096aed6b2e5ff1384873095572eeb1cbc288a5c7c1385eabd380bde25af51669",
+   "hidden.py": "6fecea5b02e5a417f79bec35d44d155d224d9e418d6c90eb734a72e3aef29723",
+   "protocolo.md": "0066da337cdbee93d4331a0a91c8be4b98a4d228b9cd3fb62f4fa62ac4c29caf"
+  },
+  "snapshots": {
+   "F": "e4bd8cc4db074c50ca8fae673a95dbdc059909f98daf650cfcf25622ec63225b",
+   "D": "68ae63eadefdd6b3ed35d4807bb0b0db825a64276352c9ea9b8d378d41357530"
+  },
+  "probe": "c9de1db1113d7131bc6024b0edbca1d69cf5ff6ae5ba59b61fa51065c1770cce",
+  "runner": "06479272836d4e95f41965deff1ada003a3f1332569fec9fc8cef19487b3e9a6",
+  "profiles": {
+   "skills": "f0f3596efe9513f5ff22e79d0bdc24a9f30f43bde61a22825fc22cefb1f7846f",
+   "extensions": "1dd9b096c6fbae4776eaf5274e4eef4d8003a0e700cf0f6c20928be29c8e6d10",
+   "prompt.md": "d75def40d488429ba65285afc5fa3b94cf3f11acf24ca0cda096fd16222d025d",
+   "minhas-instrucoes.md": "85d8cd69f23f4d720dc418f38f6cecba26643fedd2db3245efb88a3202fb5e8c",
+   "agent/settings.json": "8b7ddb98f695631f613555b41cf6b79854b0bad61c66e72532fb6ad6517dc0cd",
+   "agent/mcp.json": "7eb908c439a5a849913882582f172559059d50716ad31bafcbe76d182d64c8d5"
+  }
+ },
+ "runner_after_cleanup_fix_sha256": "d448f474426d69cb2e155231993f48c013960987f5e96c9476b9dc25f22d1d2c",
+ "bundle_sha256": "50ddb0a6ea2aa829d6c47f521c2d8944b6fb031def44131649b6d37c40c4638c",
+ "baseline_hidden": {
+  "F": [
+   3,
+   8
+  ],
+  "D": [
+   5,
+   8
+  ],
+  "D_upstream_positive_control": [
+   8,
+   8
+  ]
+ },
+ "cold_indexing": {
+  "F": {
+   "input_files": 33,
+   "input_bytes": 260123,
+   "ready_sec": 4.765,
+   "idle_empty_rss": 33255424,
+   "index_sec": 11.938,
+   "index_peak_rss": 180838400,
+   "index_cpu_s_approx": 12.828,
+   "indexed_idle_rss": 54988800,
+   "indices": [
+    {
+     "index": "xc-ref-b1796825055-peer-ref-docs",
+     "docs.count": "159"
+    },
+    {
+     "index": "autoindex-catalog",
+     "docs.count": "24"
+    }
+   ],
+   "smoke_rc": 0,
+   "index_bytes": 2264066,
+   "aux_bytes": 827598,
+   "binary_bytes": 144243200
+  },
+  "D": {
+   "input_files": 47,
+   "input_bytes": 180267,
+   "ready_sec": 5.304,
+   "idle_empty_rss": 33083392,
+   "index_sec": 21.515,
+   "index_peak_rss": 182435840,
+   "index_cpu_s_approx": 24.25,
+   "indexed_idle_rss": 47579136,
+   "indices": [
+    {
+     "index": "autoindex-catalog",
+     "docs.count": "41"
+    },
+    {
+     "index": ".xerj-memory-d-edges",
+     "docs.count": "56"
+    },
+    {
+     "index": "project-docs",
+     "docs.count": "254"
+    }
+   ],
+   "smoke_rc": 0,
+   "index_bytes": 2389319,
+   "aux_bytes": 31579,
+   "binary_bytes": 144243200
+  }
+ },
+ "post_hoc_diagnostics": {
+  "dotenv_original": {
+   "return": 0,
+   "value": "ação-café"
+  },
+  "dotenv_A": {
+   "return": 0,
+   "value": "ação-café"
+  },
+  "dotenv_B": {
+   "return": 0,
+   "value": "aÃ§Ã£o-cafÃ©"
+  },
+  "comment_A": {
+   "return": 0,
+   "line_with_comment": "\"editor.tabSize\": 2, /* vale para tabSize */",
+   "same_item": true
+  },
+  "empty_A": {
+   "return": 0,
+   "unchanged": false
+  },
+  "comment_B": {
+   "return": 0,
+   "line_with_comment": "}, /* vale para tabSize */",
+   "same_item": false
+  },
+  "empty_B": {
+   "return": 1,
+   "unchanged": true
+  }
+ },
+ "usage_notes": "input = fresco sem cache; input_total = fresco + gravação + leitura. total_tokens = input_total + saída. rss/bytes são bytes; cpu_s aproximado. O contador usage.cost do proxy está zerado por configuração.",
+ "rows": [
+  {
+   "turns": 15,
+   "model": [
+    "cliproxy/claude-opus-5-5"
+   ],
+   "thinking": [
+    "medium"
+   ],
+   "input": 30,
+   "output": 12732,
+   "cacheRead": 474489,
+   "cacheWrite": 43897,
+   "cacheWrite1h": 43897,
+   "input_total": 518416,
+   "peak_input": 43899,
+   "proxy_cost": 0,
+   "usd_ref": 0.700834,
+   "usd_5m": 0.569143,
+   "tools": {
+    "bash": 8,
+    "read": 2,
+    "write": 2,
+    "edit": 3
+   },
+   "tool_calls": 15,
+   "final_stop_reason": "stop",
+   "session_started_at": "2026-12-09T14:10:24.365Z",
+   "last_message": "2026-12-09T14:12:41.786Z",
+   "id": "F-A-1",
+   "tree": "0b648770af318f84d048beb945da670195cb99f6",
+   "wall_s": 140,
+   "budget_stop": null,
+   "exit": 0,
+   "changes": [
+    "README.md",
+    "cli.cjs",
+    "test/associate.test.cjs"
+   ],
+   "native_servers": [
+    "bgdesk",
+    "codegraph",
+    "playwright"
+   ],
+   "xerj_warm_peak_bytes": 0,
+   "xerj_warm_idle_bytes": 0,
+   "xerj_server_cpu_s": 0,
+   "xerj_mcp_process_seen": false,
+   "prompt_hash": "358d5fcc46a2dba3397a4e01282eb05e600fbf0f21f829e642f57eaa7db46e26",
+   "n_tools_payload": 50,
+   "skills": [
+    "codigo",
+    "design-everyday-things",
+    "estudio",
+    "fundacoes",
+    "huashu-design",
+    "impeccable",
+    "javascript",
+    "make-interfaces-feel-better",
+    "qa",
+    "repositorio",
+    "ui",
+    "ux-heuristics"
+   ],
+   "original_public": {
+    "exit": 0,
+    "summary": "ℹ tests 1 / ℹ pass 1 / ℹ fail 0"
+   },
+   "delivered_public": {
+    "exit": 0,
+    "summary": "ℹ tests 9 / ℹ pass 9 / ℹ fail 0"
+   },
+   "hidden": {
+    "replace_local": true,
+    "literal_insert": true,
+    "create_style": true,
+    "jsonc_trivia": true,
+    "noop": true,
+    "invalid_atomic": true,
+    "incompatible_atomic": true,
+    "args_show": true
+   },
+   "new_tests_on_original": {
+    "exit": 1,
+    "summary": "ℹ tests 9 / ℹ pass 1 / ℹ fail 8"
+   },
+   "input_first": 20783,
+   "total_tokens": 531148,
+   "usd_components": {
+    "input": 0.00012,
+    "cache_read": 0.0948978,
+    "cache_write": 0.351176,
+    "output": 0.25464
+   },
+   "mcp_results_bytes": {
+    "codegraph": 0,
+    "xerj": 0
+   },
+   "calls": 15,
+   "patch_sha256": "57b51f79f096d6ab214a1068ebb8345caf44e688934908cf0e6a0fd69d1cb61c",
+   "time_precision": "segundos inteiros (END do runner)",
+   "rework": {
+    "production_reedits": 2,
+    "after_behavior_check": 1,
+    "new_test_repairs": 0,
+    "intentional_red": 0,
+    "other_nonzero_tool_calls": [
+     1,
+     3
+    ],
+    "note": "Sondagens de XERJ ausente; revisão e, após smoke, correção do comentário de fim de linha."
+   },
+   "tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "base_tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "native_mcp_calls": {
+    "codegraph": 0,
+    "xerj": 0
+   },
+   "per_response_usage": [
+    {
+     "input": 2,
+     "cacheRead": 0,
+     "cacheWrite": 20781,
+     "cacheWrite1h": 20781,
+     "output": 169,
+     "totalTokens": 20952
+    },
+    {
+     "input": 2,
+     "cacheRead": 20781,
+     "cacheWrite": 1920,
+     "cacheWrite1h": 1920,
+     "output": 113,
+     "totalTokens": 22816
+    },
+    {
+     "input": 2,
+     "cacheRead": 22701,
+     "cacheWrite": 1428,
+     "cacheWrite1h": 1428,
+     "output": 160,
+     "totalTokens": 24291
+    },
+    {
+     "input": 2,
+     "cacheRead": 24129,
+     "cacheWrite": 362,
+     "cacheWrite1h": 362,
+     "output": 311,
+     "totalTokens": 24804
+    },
+    {
+     "input": 2,
+     "cacheRead": 24491,
+     "cacheWrite": 5671,
+     "cacheWrite1h": 5671,
+     "output": 1715,
+     "totalTokens": 31879
+    },
+    {
+     "input": 2,
+     "cacheRead": 30162,
+     "cacheWrite": 2366,
+     "cacheWrite1h": 2366,
+     "output": 2590,
+     "totalTokens": 35120
+    },
+    {
+     "input": 2,
+     "cacheRead": 32528,
+     "cacheWrite": 2609,
+     "cacheWrite1h": 2609,
+     "output": 756,
+     "totalTokens": 35895
+    },
+    {
+     "input": 2,
+     "cacheRead": 35137,
+     "cacheWrite": 793,
+     "cacheWrite1h": 793,
+     "output": 709,
+     "totalTokens": 36641
+    },
+    {
+     "input": 2,
+     "cacheRead": 35930,
+     "cacheWrite": 1581,
+     "cacheWrite1h": 1581,
+     "output": 2482,
+     "totalTokens": 39995
+    },
+    {
+     "input": 2,
+     "cacheRead": 37511,
+     "cacheWrite": 2509,
+     "cacheWrite1h": 2509,
+     "output": 607,
+     "totalTokens": 40629
+    },
+    {
+     "input": 2,
+     "cacheRead": 40020,
+     "cacheWrite": 1076,
+     "cacheWrite1h": 1076,
+     "output": 1744,
+     "totalTokens": 42842
+    },
+    {
+     "input": 2,
+     "cacheRead": 41096,
+     "cacheWrite": 1767,
+     "cacheWrite1h": 1767,
+     "output": 71,
+     "totalTokens": 42936
+    },
+    {
+     "input": 2,
+     "cacheRead": 42863,
+     "cacheWrite": 563,
+     "cacheWrite1h": 563,
+     "output": 226,
+     "totalTokens": 43654
+    },
+    {
+     "input": 2,
+     "cacheRead": 43426,
+     "cacheWrite": 288,
+     "cacheWrite1h": 288,
+     "output": 68,
+     "totalTokens": 43784
+    },
+    {
+     "input": 2,
+     "cacheRead": 43714,
+     "cacheWrite": 183,
+     "cacheWrite1h": 183,
+     "output": 1011,
+     "totalTokens": 44910
+    }
+   ],
+   "retrieval": []
+  },
+  {
+   "turns": 12,
+   "model": [
+    "cliproxy/claude-opus-5-5"
+   ],
+   "thinking": [
+    "medium"
+   ],
+   "input": 24,
+   "output": 7598,
+   "cacheRead": 598424,
+   "cacheWrite": 60932,
+   "cacheWrite1h": 60932,
+   "input_total": 659380,
+   "peak_input": 60934,
+   "proxy_cost": 0,
+   "usd_ref": 0.759197,
+   "usd_5m": 0.576401,
+   "tools": {
+    "bash": 7,
+    "mcp__xerj__xerj_code_search": 1,
+    "read": 1,
+    "write": 2,
+    "edit": 2
+   },
+   "tool_calls": 13,
+   "final_stop_reason": "stop",
+   "session_started_at": "2026-12-09T14:14:59.444Z",
+   "last_message": "2026-12-09T14:16:29.475Z",
+   "id": "F-B-1",
+   "tree": "0b648770af318f84d048beb945da670195cb99f6",
+   "wall_s": 92.035,
+   "budget_stop": null,
+   "exit": 0,
+   "changes": [
+    "README.md",
+    "cli.cjs",
+    "test/associate.test.cjs"
+   ],
+   "native_servers": [
+    "bgdesk",
+    "codegraph",
+    "playwright",
+    "xerj"
+   ],
+   "xerj_warm_peak_bytes": 62742528,
+   "xerj_warm_idle_bytes": 31969280,
+   "xerj_server_cpu_s": 0.391,
+   "xerj_mcp_process_seen": true,
+   "prompt_hash": "358d5fcc46a2dba3397a4e01282eb05e600fbf0f21f829e642f57eaa7db46e26",
+   "n_tools_payload": 75,
+   "skills": [
+    "codigo",
+    "design-everyday-things",
+    "estudio",
+    "fundacoes",
+    "huashu-design",
+    "impeccable",
+    "javascript",
+    "make-interfaces-feel-better",
+    "qa",
+    "repositorio",
+    "ui",
+    "ux-heuristics"
+   ],
+   "original_public": {
+    "exit": 0,
+    "summary": "ℹ tests 1 / ℹ pass 1 / ℹ fail 0"
+   },
+   "delivered_public": {
+    "exit": 0,
+    "summary": "ℹ tests 6 / ℹ pass 6 / ℹ fail 0"
+   },
+   "hidden": {
+    "replace_local": true,
+    "literal_insert": true,
+    "create_style": true,
+    "jsonc_trivia": true,
+    "noop": true,
+    "invalid_atomic": true,
+    "incompatible_atomic": true,
+    "args_show": true
+   },
+   "new_tests_on_original": {
+    "exit": 1,
+    "summary": "ℹ tests 6 / ℹ pass 1 / ℹ fail 5"
+   },
+   "input_first": 46484,
+   "total_tokens": 666978,
+   "usd_components": {
+    "input": 9.6e-05,
+    "cache_read": 0.1196848,
+    "cache_write": 0.487456,
+    "output": 0.15196
+   },
+   "mcp_results_bytes": {
+    "codegraph": 0,
+    "xerj": 3851
+   },
+   "calls": 13,
+   "patch_sha256": "6762fbf153e2d465cab9e411a0dbe00c9d19eead4b4ce9d623e5120f8bac5ef0",
+   "time_precision": "milissegundos",
+   "rework": {
+    "production_reedits": 1,
+    "after_behavior_check": 0,
+    "new_test_repairs": 1,
+    "intentional_red": 0,
+    "other_nonzero_tool_calls": [
+     10
+    ],
+    "note": "Restaurou compatibilidade de show; uma falha real da suíte levou à troca do esperado de um teste novo. O filtro da saída dos testes retornou 1, depois 6/6."
+   },
+   "tool_manifest_sha256": "a7d81f2186b0fd28af09b703a36217255e42a02962d144f6e058ef2b64da38cb",
+   "base_tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "native_mcp_calls": {
+    "codegraph": 0,
+    "xerj": 1
+   },
+   "per_response_usage": [
+    {
+     "input": 2,
+     "cacheRead": 0,
+     "cacheWrite": 46482,
+     "cacheWrite1h": 46482,
+     "output": 140,
+     "totalTokens": 46624
+    },
+    {
+     "input": 2,
+     "cacheRead": 46482,
+     "cacheWrite": 914,
+     "cacheWrite1h": 914,
+     "output": 210,
+     "totalTokens": 47608
+    },
+    {
+     "input": 2,
+     "cacheRead": 47396,
+     "cacheWrite": 2772,
+     "cacheWrite1h": 2772,
+     "output": 220,
+     "totalTokens": 50390
+    },
+    {
+     "input": 2,
+     "cacheRead": 50168,
+     "cacheWrite": 1507,
+     "cacheWrite1h": 1507,
+     "output": 133,
+     "totalTokens": 51810
+    },
+    {
+     "input": 2,
+     "cacheRead": 51675,
+     "cacheWrite": 1416,
+     "cacheWrite1h": 1416,
+     "output": 2680,
+     "totalTokens": 55773
+    },
+    {
+     "input": 2,
+     "cacheRead": 53091,
+     "cacheWrite": 2699,
+     "cacheWrite1h": 2699,
+     "output": 254,
+     "totalTokens": 56046
+    },
+    {
+     "input": 2,
+     "cacheRead": 55790,
+     "cacheWrite": 282,
+     "cacheWrite1h": 282,
+     "output": 1482,
+     "totalTokens": 57556
+    },
+    {
+     "input": 2,
+     "cacheRead": 56072,
+     "cacheWrite": 2292,
+     "cacheWrite1h": 2292,
+     "output": 742,
+     "totalTokens": 59108
+    },
+    {
+     "input": 2,
+     "cacheRead": 58364,
+     "cacheWrite": 858,
+     "cacheWrite1h": 858,
+     "output": 94,
+     "totalTokens": 59318
+    },
+    {
+     "input": 2,
+     "cacheRead": 59222,
+     "cacheWrite": 362,
+     "cacheWrite1h": 362,
+     "output": 388,
+     "totalTokens": 59974
+    },
+    {
+     "input": 2,
+     "cacheRead": 59584,
+     "cacheWrite": 996,
+     "cacheWrite1h": 996,
+     "output": 257,
+     "totalTokens": 60839
+    },
+    {
+     "input": 2,
+     "cacheRead": 60580,
+     "cacheWrite": 352,
+     "cacheWrite1h": 352,
+     "output": 998,
+     "totalTokens": 61932
+    }
+   ],
+   "retrieval": [
+    {
+     "tool_call_ordinal": 3,
+     "tool": "mcp__xerj__xerj_code_search",
+     "arguments": {
+      "corpus": "ref",
+      "query": "jsonc modify setProperty applyEdits formattingOptions insertSpaces eol",
+      "k": 4
+     },
+     "result_sha256": "21fe18349916900823c59720e84f08e1219c7f6244582c6c0afadbcd3598cbb9",
+     "is_error": false,
+     "hits": [
+      "jsonc-parser/README.md:280 — ModificationOptions.formattingOptions",
+      "jsonc-parser/src/test/edit.test.ts:1 (janela do arquivo) — modify(content, ['x'], 'bar', options)",
+      "jsonc-parser/src/main.ts:345 — interface FormattingOptions",
+      "jsonc-parser/README.md:1 — introdução (fraco)"
+     ],
+     "note": "Não retornou o serviço do VS Code, lido diretamente. A licença no wrapper de corpus foi NONE-FOUND; licenças MIT dos fornecedores estão no snapshot."
+    }
+   ]
+  },
+  {
+   "turns": 8,
+   "model": [
+    "cliproxy/claude-opus-5-5"
+   ],
+   "thinking": [
+    "medium"
+   ],
+   "input": 16,
+   "output": 3383,
+   "cacheRead": 453413,
+   "cacheWrite": 24329,
+   "cacheWrite1h": 24329,
+   "input_total": 477758,
+   "peak_input": 63624,
+   "proxy_cost": 0,
+   "usd_ref": 0.353039,
+   "usd_5m": 0.280052,
+   "tools": {
+    "mcp__codegraph__codegraph_explore": 1,
+    "mcp__xerj__xerj_search": 1,
+    "bash": 5,
+    "read": 1,
+    "edit": 2
+   },
+   "tool_calls": 10,
+   "final_stop_reason": "stop",
+   "session_started_at": "2026-12-09T14:17:02.752Z",
+   "last_message": "2026-12-09T14:18:04.054Z",
+   "id": "D-B-1",
+   "tree": "23ab0aef432d74495be698a8d0b37b7d6cd2af2b",
+   "wall_s": 63.365,
+   "budget_stop": null,
+   "exit": 0,
+   "changes": [
+    "src/dotenv/cli.py",
+    "tests/test_cli.py"
+   ],
+   "native_servers": [
+    "bgdesk",
+    "codegraph",
+    "playwright",
+    "xerj"
+   ],
+   "xerj_warm_peak_bytes": 64520192,
+   "xerj_warm_idle_bytes": 32792576,
+   "xerj_server_cpu_s": 0.406,
+   "xerj_mcp_process_seen": true,
+   "prompt_hash": "1b321d7eb16dcaaa3688aabaf3acc97736a48a65598a8e1a426ba5118a48cbee",
+   "n_tools_payload": 75,
+   "skills": [
+    "codigo",
+    "design-everyday-things",
+    "estudio",
+    "fundacoes",
+    "huashu-design",
+    "impeccable",
+    "make-interfaces-feel-better",
+    "python",
+    "qa",
+    "repositorio",
+    "ui",
+    "ux-heuristics"
+   ],
+   "original_public": {
+    "exit": 0,
+    "summary": "136 passed, 46 skipped, 28 warnings in 6.91s"
+   },
+   "delivered_public": {
+    "exit": 0,
+    "summary": "139 passed, 46 skipped, 28 warnings in 11.46s"
+   },
+   "hidden": {
+    "direct": true,
+    "chain": true,
+    "empty_precedes": true,
+    "mixed_default": true,
+    "explicit_override": true,
+    "default_override": true,
+    "public_api": true,
+    "child_exit_unset": true
+   },
+   "new_tests_on_original": {
+    "exit": 1,
+    "summary": "1 failed, 138 passed, 46 skipped, 28 warnings in 8.19s"
+   },
+   "input_first": 46448,
+   "total_tokens": 481141,
+   "usd_components": {
+    "input": 6.4e-05,
+    "cache_read": 0.0906826,
+    "cache_write": 0.194632,
+    "output": 0.06766
+   },
+   "mcp_results_bytes": {
+    "codegraph": 13531,
+    "xerj": 15890
+   },
+   "calls": 10,
+   "patch_sha256": "1538f94bcb5e491fa756c74798278de781f13c548b807772c518cdf6e74fde12",
+   "time_precision": "milissegundos",
+   "rework": {
+    "production_reedits": 0,
+    "after_behavior_check": 0,
+    "new_test_repairs": 0,
+    "intentional_red": 1,
+    "other_nonzero_tool_calls": [],
+    "note": "Reprodução da CLI antes; teste vermelho em produção antiga via stash, verde na entrega."
+   },
+   "tool_manifest_sha256": "a7d81f2186b0fd28af09b703a36217255e42a02962d144f6e058ef2b64da38cb",
+   "base_tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "native_mcp_calls": {
+    "codegraph": 1,
+    "xerj": 1
+   },
+   "per_response_usage": [
+    {
+     "input": 2,
+     "cacheRead": 39293,
+     "cacheWrite": 7153,
+     "cacheWrite1h": 7153,
+     "output": 280,
+     "totalTokens": 46728
+    },
+    {
+     "input": 2,
+     "cacheRead": 46446,
+     "cacheWrite": 12955,
+     "cacheWrite1h": 12955,
+     "output": 287,
+     "totalTokens": 59690
+    },
+    {
+     "input": 2,
+     "cacheRead": 59401,
+     "cacheWrite": 718,
+     "cacheWrite1h": 718,
+     "output": 200,
+     "totalTokens": 60321
+    },
+    {
+     "input": 2,
+     "cacheRead": 60119,
+     "cacheWrite": 1237,
+     "cacheWrite1h": 1237,
+     "output": 276,
+     "totalTokens": 61634
+    },
+    {
+     "input": 2,
+     "cacheRead": 61356,
+     "cacheWrite": 295,
+     "cacheWrite1h": 295,
+     "output": 134,
+     "totalTokens": 61787
+    },
+    {
+     "input": 2,
+     "cacheRead": 61651,
+     "cacheWrite": 391,
+     "cacheWrite1h": 391,
+     "output": 927,
+     "totalTokens": 62971
+    },
+    {
+     "input": 2,
+     "cacheRead": 62042,
+     "cacheWrite": 1063,
+     "cacheWrite1h": 1063,
+     "output": 337,
+     "totalTokens": 63444
+    },
+    {
+     "input": 2,
+     "cacheRead": 63105,
+     "cacheWrite": 517,
+     "cacheWrite1h": 517,
+     "output": 942,
+     "totalTokens": 64566
+    }
+   ],
+   "retrieval": [
+    {
+     "tool_call_ordinal": 2,
+     "tool": "mcp__xerj__xerj_search",
+     "arguments": {
+      "prefix": "project",
+      "query": "override interpolation precedence environment variables expansion",
+      "size": 6,
+      "max_tokens": 2500
+     },
+     "result_sha256": "3fb5b7ec243bd622d10f1a731e742e9d2226c1feb7f7b753af7662aaa4cbcc16",
+     "is_error": false,
+     "matched": 43,
+     "hits": [
+      {
+       "path": "src/dotenv/main.py",
+       "match_line": 405,
+       "score": 1009.3417
+      },
+      {
+       "path": "src/dotenv/cli.py",
+       "match_line": 181,
+       "score": 1004.8822
+      },
+      {
+       "path": "README.md",
+       "match_line": 216,
+       "score": 505.3977
+      },
+      {
+       "path": "CHANGELOG.md",
+       "match_line": 270,
+       "score": 504.62935
+      },
+      {
+       "path": "README.md",
+       "match_line": 18,
+       "score": 504.3211
+      },
+      {
+       "path": "CHANGELOG.md",
+       "match_line": 331,
+       "score": 503.59065
+      }
+     ],
+     "note": "README:216, load_dotenv e comando run apareceram juntos; README inicial e changelog também nos seis retornos."
+    }
+   ]
+  },
+  {
+   "turns": 11,
+   "model": [
+    "cliproxy/claude-opus-5-5"
+   ],
+   "thinking": [
+    "medium"
+   ],
+   "input": 22,
+   "output": 3961,
+   "cacheRead": 339850,
+   "cacheWrite": 25526,
+   "cacheWrite1h": 25526,
+   "input_total": 365398,
+   "peak_input": 39120,
+   "proxy_cost": 0,
+   "usd_ref": 0.351486,
+   "usd_5m": 0.274908,
+   "tools": {
+    "mcp__codegraph__codegraph_explore": 2,
+    "read": 4,
+    "bash": 6,
+    "edit": 2
+   },
+   "tool_calls": 14,
+   "final_stop_reason": "stop",
+   "session_started_at": "2026-12-09T14:18:36.747Z",
+   "last_message": "2026-12-09T14:19:54.730Z",
+   "id": "D-A-1",
+   "tree": "23ab0aef432d74495be698a8d0b37b7d6cd2af2b",
+   "wall_s": 80.06,
+   "budget_stop": null,
+   "exit": 0,
+   "changes": [
+    "src/dotenv/cli.py",
+    "tests/test_cli.py"
+   ],
+   "native_servers": [
+    "bgdesk",
+    "codegraph",
+    "playwright"
+   ],
+   "xerj_warm_peak_bytes": 0,
+   "xerj_warm_idle_bytes": 0,
+   "xerj_server_cpu_s": 0,
+   "xerj_mcp_process_seen": false,
+   "prompt_hash": "1b321d7eb16dcaaa3688aabaf3acc97736a48a65598a8e1a426ba5118a48cbee",
+   "n_tools_payload": 50,
+   "skills": [
+    "codigo",
+    "design-everyday-things",
+    "estudio",
+    "fundacoes",
+    "huashu-design",
+    "impeccable",
+    "make-interfaces-feel-better",
+    "python",
+    "qa",
+    "repositorio",
+    "ui",
+    "ux-heuristics"
+   ],
+   "original_public": {
+    "exit": 0,
+    "summary": "136 passed, 46 skipped, 28 warnings in 7.69s"
+   },
+   "delivered_public": {
+    "exit": 0,
+    "summary": "139 passed, 46 skipped, 28 warnings in 11.55s"
+   },
+   "hidden": {
+    "direct": true,
+    "chain": true,
+    "empty_precedes": true,
+    "mixed_default": true,
+    "explicit_override": true,
+    "default_override": true,
+    "public_api": true,
+    "child_exit_unset": true
+   },
+   "new_tests_on_original": {
+    "exit": 1,
+    "summary": "1 failed, 138 passed, 46 skipped, 28 warnings in 11.85s"
+   },
+   "input_first": 20747,
+   "total_tokens": 369359,
+   "usd_components": {
+    "input": 8.8e-05,
+    "cache_read": 0.06797,
+    "cache_write": 0.204208,
+    "output": 0.07922
+   },
+   "mcp_results_bytes": {
+    "codegraph": 26107,
+    "xerj": 0
+   },
+   "calls": 14,
+   "patch_sha256": "8cf9ecfb4bae778dc48ad01d184cd96050a5ca00712dd9586dd21aada22566dc",
+   "time_precision": "milissegundos",
+   "rework": {
+    "production_reedits": 0,
+    "after_behavior_check": 0,
+    "new_test_repairs": 0,
+    "intentional_red": 1,
+    "other_nonzero_tool_calls": [
+     13
+    ],
+    "note": "Teste pré-fix vermelho; falha de cd/status após smoke bem-sucedido e nova consulta de status."
+   },
+   "tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "base_tool_manifest_sha256": "cca89bcdd978c421966edf7e973c397474a6872a99e670eb733d8e1a6122448d",
+   "native_mcp_calls": {
+    "codegraph": 2,
+    "xerj": 0
+   },
+   "per_response_usage": [
+    {
+     "input": 2,
+     "cacheRead": 13592,
+     "cacheWrite": 7153,
+     "cacheWrite1h": 7153,
+     "output": 162,
+     "totalTokens": 20909
+    },
+    {
+     "input": 2,
+     "cacheRead": 20745,
+     "cacheWrite": 5457,
+     "cacheWrite1h": 5457,
+     "output": 487,
+     "totalTokens": 26691
+    },
+    {
+     "input": 2,
+     "cacheRead": 26202,
+     "cacheWrite": 1832,
+     "cacheWrite1h": 1832,
+     "output": 103,
+     "totalTokens": 28139
+    },
+    {
+     "input": 2,
+     "cacheRead": 28034,
+     "cacheWrite": 1406,
+     "cacheWrite1h": 1406,
+     "output": 216,
+     "totalTokens": 29658
+    },
+    {
+     "input": 2,
+     "cacheRead": 29440,
+     "cacheWrite": 5138,
+     "cacheWrite1h": 5138,
+     "output": 112,
+     "totalTokens": 34692
+    },
+    {
+     "input": 2,
+     "cacheRead": 34578,
+     "cacheWrite": 1194,
+     "cacheWrite1h": 1194,
+     "output": 109,
+     "totalTokens": 35883
+    },
+    {
+     "input": 2,
+     "cacheRead": 35772,
+     "cacheWrite": 760,
+     "cacheWrite1h": 760,
+     "output": 817,
+     "totalTokens": 37351
+    },
+    {
+     "input": 2,
+     "cacheRead": 36532,
+     "cacheWrite": 1169,
+     "cacheWrite1h": 1169,
+     "output": 496,
+     "totalTokens": 38199
+    },
+    {
+     "input": 2,
+     "cacheRead": 37701,
+     "cacheWrite": 691,
+     "cacheWrite1h": 691,
+     "output": 313,
+     "totalTokens": 38707
+    },
+    {
+     "input": 2,
+     "cacheRead": 38392,
+     "cacheWrite": 470,
+     "cacheWrite1h": 470,
+     "output": 142,
+     "totalTokens": 39006
+    },
+    {
+     "input": 2,
+     "cacheRead": 38862,
+     "cacheWrite": 256,
+     "cacheWrite1h": 256,
+     "output": 1004,
+     "totalTokens": 40124
+    }
+   ],
+   "retrieval": []
+  }
+ ],
+ "totals": {
+  "A": {
+   "input": 52,
+   "cacheRead": 814339,
+   "cacheWrite": 69423,
+   "cacheWrite1h": 69423,
+   "output": 16693,
+   "input_total": 883814,
+   "total_tokens": 900507,
+   "usd_ref": 1.05232,
+   "wall_s": 220.06,
+   "turns": 26,
+   "calls": 29
+  },
+  "B": {
+   "input": 40,
+   "cacheRead": 1051837,
+   "cacheWrite": 85261,
+   "cacheWrite1h": 85261,
+   "output": 10981,
+   "input_total": 1137138,
+   "total_tokens": 1148119,
+   "usd_ref": 1.112236,
+   "wall_s": 155.4,
+   "turns": 20,
+   "calls": 23
+  }
+ }
+}

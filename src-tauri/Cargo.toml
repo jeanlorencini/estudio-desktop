@@ -1,6 +1,6 @@
 [package]
 name = "estudio-desktop"
-version = "0.5.0"
+version = "0.8.0"
 description = "Estúdio Desktop: o estúdio (pi) e o visualizador do BgDesk numa janela"
 edition = "2021"
 

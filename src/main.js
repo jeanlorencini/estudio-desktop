@@ -6,6 +6,8 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { createProjectTerminal } from "./project-terminal.js";
+import { acceptPlan, createTrailView } from "./trail.js";
+import { createAddons, recordAddonAck, recordAddonCatalog, addonFeedback } from "./addons.js";
 
 // ------------------------------------------------------------------ terminal
 // Mesmo visual do Windows Terminal do usuário: Hack Nerd Font Mono 12 pt (16 px),
@@ -62,6 +64,7 @@ const CRASH_WINDOW_MS = 5 * 60_000;
 const tabs = []; // unidades de chat (de todos os projetos)
 const projects = []; // abas da barra, na ordem: { id, folder, current, list, unseen }
 let active = null; // unidade à vista (o chat atual do projeto ativo)
+let addonsPanel;
 let nextTabId = 1;
 let nextProjectId = 1;
 const chatTitles = new Map(); // id da conversa → título (lido pelo chat_list)
@@ -70,7 +73,7 @@ const metrics = []; // tempos de reabertura (lidos nos testes)
 function makeProject(folder) {
   // list: conversas do disco (chat_list); unseen: chats de fundo que terminaram sem ser vistos e
   // já saíram da aba.
-  return { id: `p${nextProjectId++}`, folder, current: null, list: null, unseen: new Set(), tool: "bgdesk", shell: null };
+  return { id: `p${nextProjectId++}`, folder, current: null, list: null, unseen: new Set(), tool: "trail", shell: null };
 }
 function chatsOf(p) {
   return tabs.filter((t) => t.project === p);
@@ -128,6 +131,9 @@ function makeTab(project, sessionId = null) {
     project,
     folder: project.folder,
     sessionId,
+    // Só uma confirmação desta PTY pode descartar as mudanças até a revisão que ela leu.
+    addonChanges: [], addonAck: null, addonKeep: false,
+    terminalUsed: false,
     exitCode: null,
     el,
     term: null,
@@ -193,6 +199,11 @@ function ensureTerm(tab) {
   tab.term = term;
   tab.fit = fit;
 
+  // Depois de qualquer interação o Pi pode estar num menu ou com histórico recuperado,
+  // mesmo com status idle. Nesse caso Complementos não pode reiniciar essa PTY.
+  for (const event of ["keydown", "pointerdown", "paste", "drop", "beforeinput"]) {
+    el.addEventListener(event, () => { tab.terminalUsed = true; }, true);
+  }
   term.onData((data) => {
     if (tab.exited) {
       if (data === "\r") retrySession(tab);
@@ -300,6 +311,7 @@ async function flush(tab) {
     }
   }
   tab.sending = false;
+  if (tab === active && addonsPanel?.isOpen()) addonsPanel.refresh();
 }
 
 // Texto digitado e não enviado conta como "ocupada": a aba não é solta e fechar pergunta antes.
@@ -350,7 +362,7 @@ function runShortcut(action) {
   else if (action === "panel") togglePanel();
   else if (action === "tool-focus") {
     if ($("panel").contains(document.activeElement)) active?.term?.focus();
-    else $(usingTerminal() ? "tool-terminal" : "tool-bgdesk").focus();
+    else $(`tool-${panelTool()}`).focus();
   }
 }
 
@@ -386,6 +398,10 @@ async function startSession(tab, { resume = false } = {}) {
   ensureTerm(tab);
   if (tab === active) attachWebgl(tab);
   const my = ++tab.gen;
+  tab.trail = null; // a nova geração só exibe o ramo que o Pi efetivamente reabriu
+  tab.addonAck = null; // abrir a PTY não significa que o Pi terminou o load
+  tab.addonKeep = false;
+  tab.terminalUsed = false;
   Object.assign(tab, {
     running: false,
     starting: true,
@@ -436,7 +452,7 @@ async function startSession(tab, { resume = false } = {}) {
     });
     if (my !== tab.gen) return;
     tab.running = true;
-    if (tab === active && !tab.project.shell?.el.contains(document.activeElement)) tab.term.focus();
+    if (tab === active && !addonsPanel?.isOpen() && !panelEl.contains(document.activeElement)) tab.term.focus();
   } catch (err) {
     if (my !== tab.gen) return;
     tab.starting = false;
@@ -465,6 +481,14 @@ function tabOf(payload) {
   return tab && payload.generation === tab.gen ? tab : null;
 }
 
+listen("pty-addons", ({ payload }) => {
+  const tab = tabOf(payload);
+  if (!tab || tab.closing || tab.exited) return;
+  recordAddonAck(tab, payload);
+  if (tab.addonAck && !tab.terminalUsed) tab.addonKeep = false;
+  if (active?.project === tab.project) addonsPanel?.refresh(); // o selo da conversa de fundo também mudou
+});
+
 listen("pty-exit", ({ payload }) => {
   const tab = tabOf(payload);
   if (!tab || tab.closing) return;
@@ -474,6 +498,7 @@ listen("pty-exit", ({ payload }) => {
   tab.exited = true;
   tab.exitCode = payload.code ?? null;
   tab.piState = null;
+  if (tab.trail) tab.trail.live = false;
   // Queda: terminou sozinho com erro, ou antes de o pi ficar pronto. /quit e Ctrl+D saem com 0 e
   // não contam. Uma queda reabre sozinha a mesma conversa, como o OhMyGame relança o host de
   // extensões, até 3 quedas em 5 min; aí a aba para e mostra o erro (extension-hosts.js).
@@ -524,7 +549,9 @@ listen("pty-status", ({ payload }) => {
       tab.resumeAt = 0;
     }
   }
-  if (state === "working") tab.draft = false;
+  if (state === "working") { tab.draft = false; tab.addonKeep = false; }
+  // Começar outro turno não torna atual a etapa de um turno encerrado.
+  if (tab.trail && !["working", "blocked"].includes(state)) tab.trail.live = false;
   // Esperando uma decisão: o tipo (question | permission | auth) e a pergunta vêm do pi (docs/AVISOS.md).
   tab.blockedKind = state === "blocked" ? (payload.kind ?? null) : null;
   tab.blockedMsg = state === "blocked" ? (payload.message ?? null) : null;
@@ -537,14 +564,26 @@ listen("pty-status", ({ payload }) => {
   renderAll();
 });
 
-// O pi informa a conversa em uso, também depois de /new e /resume dentro dele.
-listen("pty-session", ({ payload }) => {
-  const tab = tabOf(payload);
-  if (!tab || !payload.sessionId || tab.sessionId === payload.sessionId) return;
-  tab.sessionId = payload.sessionId;
+function identifyChat(tab, id) {
+  if (!id || tab.sessionId === id) return;
+  if (tab.sessionId) { tab.piState = null; tab.blockedMsg = null; tab.blockedKind = null; }
+  tab.sessionId = id;
   saveTabs();
   queueChatRefresh(tab.project);
-  renderAll();
+  renderTabs();
+}
+
+// 7577 continua disponível sem a ponte. Durante um vínculo assinado, um 7577 atrasado
+// (sem número de ordem) não pode trocar a identidade que acabou de ser confirmada.
+listen("pty-session", ({ payload }) => {
+  const tab = tabOf(payload);
+  if (tab && !tab.exited && !tab.closing && !tab.trail?.branch) identifyChat(tab, payload.sessionId);
+});
+listen("pty-plan", ({ payload }) => {
+  const tab = tabOf(payload);
+  if (!acceptPlan(tab, payload)) return;
+  if (payload.plan.kind === "restore") identifyChat(tab, payload.plan.sessionId);
+  if (tab === active && panelVisible && panelTool() === "trail") renderTrail(tab, snap.sources);
 });
 
 // ---- ocupada e soltura
@@ -557,6 +596,7 @@ function busyReasons(tab) {
   if (tab.piState === "blocked") r.push("o agente está esperando uma resposta sua");
   if (tab.snap.sources.length || tab.snap.control) r.push("há um teste visual aberto");
   if (tab.draft) r.push("há texto digitado e não enviado");
+  else if (tab.addonKeep) r.push("pode haver um rascunho no Pi");
   if (tab.snap.extra?.length) r.push(`um processo do projeto está rodando (${tab.snap.extra.join(", ")})`);
   return r;
 }
@@ -568,6 +608,7 @@ function release(tab) {
   tab.running = false;
   tab.starting = false;
   tab.released = true;
+  tab.trail = null;
   tab.releasedAt = Date.now();
   tab.piState = null;
   tab.draft = false;
@@ -591,6 +632,7 @@ function dropUnit(tab) {
   disposeTerm(tab);
   tab.el.remove();
   tabs.splice(tabs.indexOf(tab), 1);
+  if (active?.project === tab.project) addonsPanel?.refresh();
 }
 
 // Como o OhMyGame: a cada varredura e ao sair de uma aba. Aba ativa e aba ocupada nunca contam.
@@ -1271,10 +1313,14 @@ function fitActive() {
   if (panelVisible && usingTerminal()) active.project.shell?.fitIfVisible();
 }
 
-// O painel tem duas vistas por projeto, mas só o BgDesk acompanha a conversa ativa. A aba
-// Terminal só existe enquanto o terminal do projeto está aberto (abre pelo "+", fecha no ×).
+// Trilha e telas acompanham o chat. O shell continua pertencendo à pasta. Nenhum plano
+// seleciona ferramenta; um visualizador nativo já aberto permanece na sua própria vista.
+const renderTrail = createTrailView($);
+function panelTool() {
+  return snap.control || takeOpening ? "bgdesk" : active?.project.tool ?? "trail";
+}
 function usingTerminal() {
-  return active?.project.tool === "terminal" && !!active.project.shell;
+  return panelTool() === "terminal" && !!active?.project.shell;
 }
 
 // Motivo para não abrir o Terminal agora, ou "".
@@ -1291,7 +1337,7 @@ function focusToolInput() {
 }
 
 function shellInView(project) {
-  return panelVisible && active?.project === project && project.tool === "terminal" && !!project.shell;
+  return panelVisible && active?.project === project && usingTerminal();
 }
 
 // "Projeto Alfa › subpasta" quando o shell está dentro do projeto; senão, o caminho inteiro.
@@ -1312,13 +1358,16 @@ function shellStatus(shell) {
 
 function renderTools() {
   const project = active?.project;
-  const terminal = usingTerminal();
-  $("tool-bgdesk-pane").hidden = terminal;
-  $("tool-terminal-pane").hidden = !terminal;
-  for (const [id, selected] of [["tool-bgdesk", !terminal], ["tool-terminal", terminal]]) {
-    $(id).setAttribute("aria-selected", String(selected));
-    $(id).tabIndex = selected ? 0 : -1;
+  const tool = panelTool(), terminal = tool === "terminal";
+  for (const name of ["trail", "bgdesk", "terminal"]) {
+    const selected = name === tool, tab = $(`tool-${name}`);
+    $(`tool-${name}-pane`).hidden = !selected;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
   }
+  $("tool-trail").disabled = !!snap.control || takeOpening;
+  $("tool-trail").title = $("tool-trail").disabled ? "Volte do visualizador para acompanhar as etapas" : "Etapas desta conversa";
+  if (panelVisible && tool === "trail") renderTrail(active, snap.sources);
   const blocked = terminalBlocked();
   $("tool-terminal").disabled = !!blocked;
   $("tool-terminal").title = blocked || "Terminal na pasta do projeto";
@@ -1327,9 +1376,9 @@ function renderTools() {
   if (!$("tool-menu").hidden) renderToolMenu();
   const needsHelp = snap.sources.some((source) => source.help);
   const badge = $("tool-bgdesk-badge");
-  badge.hidden = !terminal || !snap.sources.length;
+  badge.hidden = tool === "bgdesk" || !snap.sources.length;
   badge.dataset.kind = needsHelp ? "needs" : "live";
-  badge.textContent = needsHelp ? "Precisa de você" : "Ao vivo";
+  badge.textContent = needsHelp ? "Precisa de você" : "Tela aberta";
   const shell = project?.shell;
   // Fora da aba Terminal, ela avisa o que acontece lá dentro.
   const tBadge = $("tool-terminal-badge");
@@ -1399,8 +1448,8 @@ async function closeShell(project) {
   const wasInView = shellInView(project);
   project.shell.dispose();
   project.shell = null;
-  // A aba some e o painel volta ao BgDesk, como fechar uma aba no OpenBot.
-  project.tool = "bgdesk";
+  // Fechar um shell de fundo não tira quem está lendo de sua ferramenta.
+  if (project.tool === "terminal") project.tool = project.beforeTerminal ?? "trail";
   renderPanel();
   updateWatch();
   queueLayout();
@@ -1409,6 +1458,7 @@ async function closeShell(project) {
 
 // ---- menu "+" das ferramentas
 function renderToolMenu() {
+  $("tool-menu").querySelector('[data-tool="trail"]').disabled = $("tool-trail").disabled;
   const item = $("tool-menu").querySelector('[data-tool="terminal"]');
   const blocked = terminalBlocked();
   item.disabled = !!blocked;
@@ -1441,7 +1491,7 @@ for (const item of $("tool-menu").querySelectorAll(".menu-item")) {
   item.addEventListener("click", () => {
     closeToolMenu();
     selectPanelTool(item.dataset.tool);
-    if (item.dataset.tool === "bgdesk") $("tool-bgdesk").focus();
+    if (item.dataset.tool !== "terminal") $(`tool-${item.dataset.tool}`).focus();
   });
 }
 
@@ -1459,7 +1509,8 @@ setInterval(() => void pollShells(), SHELL_POLL_MS);
 
 function selectPanelTool(tool) {
   const project = active?.project;
-  if (!project || (tool === "terminal" && terminalBlocked())) return;
+  if (!project || (tool === "terminal" && terminalBlocked()) || (tool === "trail" && (snap.control || takeOpening))) return;
+  if (tool === "terminal" && project.tool !== tool) project.beforeTerminal = project.tool;
   project.tool = tool;
   if (tool === "terminal") openShell(project);
   else renderPanel();
@@ -1467,14 +1518,23 @@ function selectPanelTool(tool) {
   queueLayout();
 }
 
+$("tool-trail").addEventListener("click", () => selectPanelTool("trail"));
+$("trail-question").addEventListener("click", () => active?.term?.focus());
+$("trail-screen").addEventListener("click", () => {
+  const help = snap.sources.find(s => s.help);
+  if (help) { ps.selected = help.id; ps.pinned = true; }
+  selectPanelTool("bgdesk");
+  if (help) openControl("help");
+});
 $("tool-bgdesk").addEventListener("click", () => selectPanelTool("bgdesk"));
 $("tool-terminal").addEventListener("click", () => selectPanelTool("terminal"));
 $("panel-tools").addEventListener("keydown", (e) => {
-  const terminal = $("tool-terminal");
-  const bgdesk = $("tool-bgdesk");
-  const next = e.key === "Home" ? bgdesk : e.key === "End" ? terminal :
-    (e.key === "ArrowRight" || e.key === "ArrowLeft") ? (document.activeElement === bgdesk ? terminal : bgdesk) : null;
-  if (next && !next.disabled && !next.closest("[hidden]")) {
+  const choices = [...$("panel-tools").querySelectorAll('[role="tab"]:not(:disabled)')].filter(b => !b.closest("[hidden]"));
+  const at = choices.indexOf(document.activeElement);
+  if (at < 0) return;
+  const next = e.key === "Home" ? choices[0] : e.key === "End" ? choices.at(-1) :
+    e.key === "ArrowRight" ? choices[(at + 1) % choices.length] : e.key === "ArrowLeft" ? choices.at(at - 1) : null;
+  if (next) {
     e.preventDefault();
     next.focus();
   }
@@ -1660,6 +1720,8 @@ const DESK_STATE = {
 
 // ---- desenho
 function renderPanel() {
+  $("addons-btn").hidden = !addonsProject();
+  addonsPanel?.refresh();
   const ctl = snap.control;
   if (ctl && takeOpening) setTakeOpening(false);
   renderTools();
@@ -1867,14 +1929,14 @@ function onSnapshot(s, replay = false) {
     if (!ps.pinned || !ids.has(ps.selected)) ps.selected = appeared.id;
     autoShow(false);
   }
-  // Pedido de ajuda abre o visualizador, exceto se o usuário estiver no Terminal: ali só sinaliza.
+  // Fora da ferramenta visual, o pedido fica disponível sem iniciar um visualizador oculto.
   for (const src of s.sources) {
     if (src.kind !== "desktop") continue;
     if (src.help && ps.helpSeen.get(src.id) !== src.help) {
       ps.helpSeen.set(src.id, src.help);
       ps.selected = src.id;
       autoShow(true);
-      if (!s.control && !usingTerminal()) openControl("help", { focus: false });
+      if (!s.control && panelTool() === "bgdesk") openControl("help", { focus: false });
     } else if (!src.help) ps.helpSeen.delete(src.id);
   }
   if (!ps.selected || !ids.has(ps.selected)) {
@@ -1896,7 +1958,7 @@ function updateWatch() {
   if (!booted || dragging) return;
   const stage = $("stage");
   // Janela minimizada ou escondida: nada de quadros (o Rust também confere a janela).
-  const on = panelVisible && !usingTerminal() && !document.hidden && !snap.control && !!ps.selected && !$("panel-live").hidden;
+  const on = panelVisible && panelTool() === "bgdesk" && !document.hidden && !snap.control && !!ps.selected && !$("panel-live").hidden;
   const dpr = devicePixelRatio || 1;
   const w = on ? Math.round(stage.clientWidth * dpr) : 0;
   const h = on ? Math.round(stage.clientHeight * dpr) : 0;
@@ -2009,6 +2071,8 @@ let takeOpening = false;
 let takeTimer = 0;
 function setTakeOpening(on) {
   takeOpening = on;
+  $("addons-btn").hidden = !addonsProject();
+  addonsPanel?.refresh();
   clearTimeout(takeTimer);
   $("take-btn").disabled = on;
   $("help-open").disabled = on;
@@ -2019,7 +2083,7 @@ function setTakeOpening(on) {
 }
 function openControl(reason, { focus = true } = {}) {
   const src = snap.sources.find((s) => s.id === ps.selected);
-  if (usingTerminal() || takeOpening || (reason !== "full" && src?.kind !== "desktop")) return;
+  if (panelTool() !== "bgdesk" || takeOpening || (reason !== "full" && src?.kind !== "desktop")) return;
   setTakeOpening(true);
   invoke("panel_control", { source: reason === "full" ? null : src.id, reason }).catch((e) => {
     setTakeOpening(false);
@@ -2039,6 +2103,47 @@ for (const b of document.querySelectorAll("#panel button")) b.addEventListener("
 // ------------------------------------------------------------------ barra e atalhos
 // Botões da barra não pegam o foco: o teclado continua no terminal.
 for (const b of document.querySelectorAll(".bar-btn")) b.addEventListener("mousedown", (e) => e.preventDefault());
+function addonsProject() {
+  return active && !active.missing && !snap.control && !takeOpening ? active.project : null;
+}
+
+function addonSessionInfo(project) {
+  return addonFeedback(project, tabs, active, { available: addonsProject() === project, busy: active && busyReasons(active).length > 0 });
+}
+
+// Menus e extensões também podem preencher o editor; copiar um comando nunca submete texto ao Pi.
+async function copyPiCommand(tab, command) {
+  try { await navigator.clipboard.writeText(command); }
+  catch { throw new Error(`Não foi possível copiar. Digite ${command} no prompt vazio do Pi.`); }
+  if (active === tab) tab.term?.focus();
+  return true;
+}
+addonsPanel = createAddons({
+  getProject: addonsProject,
+  sessionInfo: addonSessionInfo,
+  onCatalog: (project, data) => recordAddonCatalog(project, tabs, data),
+  async reload(project) {
+    const info = addonSessionInfo(project);
+    if (!info.canReload) return false;
+    const tab = active;
+    if (info.manualReload) return copyPiCommand(tab, "/reload");
+    await startSession(tab, { resume: true });
+    if (tab.error) throw new Error(tab.error);
+    return true;
+  },
+  fresh(project) {
+    if (addonsProject() !== project) return false;
+    if (active.terminalUsed || !active.addonAck) active.addonKeep = true; // a varredura não solta um possível rascunho ao sair
+    newChat(project);
+    return true;
+  },
+  async inspectMcp(project) {
+    const info = addonSessionInfo(project);
+    if (!info.canInspect) return false;
+    return copyPiCommand(active, "/mcp");
+  },
+});
+
 $("panel-btn").addEventListener("click", () => togglePanel());
 $("new-tab").addEventListener("click", () => openMenu());
 $("chat-btn").addEventListener("click", () => openChatMenu());
@@ -2046,6 +2151,7 @@ $("attention").addEventListener("click", () => jumpToWaiting());
 $("new-chat").addEventListener("click", () => newChat());
 $("welcome-btn").addEventListener("click", chooseFolder);
 window.addEventListener("keydown", (e) => {
+  if (addonsPanel?.isOpen()) return;
   // Fora do terminal (menu, tela inicial, painel): os mesmos atalhos. A tecla que veio de um
   // terminal já foi tratada nele (e a aba ativa pode já ser outra: não trata de novo).
   if (e.target instanceof Element && e.target.closest(".term-pane")) return;
