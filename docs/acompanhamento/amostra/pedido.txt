@@ -1,0 +1,7 @@
+Grão — resumo do pedido
+Amostra para o estudo de acompanhamento
+
+2 × Cappuccino (R$ 11,00)
+1 × Croissant (R$ 9,00)
+
+Total: R$ 31,00

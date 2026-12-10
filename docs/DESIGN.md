@@ -18,6 +18,14 @@ Num Windows novo, instalar o mesmo Pi usado pelo Estúdio Desktop, com o modo de
 - Chaves, tokens, logins, conversas, abas recentes e logs não entram no clone. O setup do perfil não inicia o CLIProxyAPI nem o BgDesk. O NSIS oferece testes Windows como componente opcional: instala o BgDesk com “Encerrar sessão” se estiver ausente ou reutiliza uma versão reconhecida sem derrubá-la. A opção adiciona somente a entrada MCP ausente a uma configuração válida; se o perfil ainda não foi preparado, o setup o configura depois. O Playwright MCP continua no modo isolado e headless; a escolha entre Playwright e BgDesk nas skills não muda.
 - O padrão continua Claude Opus 5.5 / `medium` com o proxy configurado. Sem autenticação para ele, o Pi pode usar outro provedor ou pedir login. Preferências e instruções do usuário mantêm precedência.
 
+## Complementos por projeto (Desktop 0.7.0)
+
+O [painel de complementos](COMPLEMENTOS.md) responde a uma pergunta: **o que os agentes desta pasta podem usar?** A biblioteca pessoal reúne a base, as instalações locais descobertas e os itens adicionados. Abrir o painel não executa nenhum deles. A busca filtra os dados já lidos; nome, tipo, origem e chave ficam juntos, e o nome do projeto continua visível. Uma skill e um MCP homônimos são escolhas diferentes.
+
+A chave grava a escolha na hora, sem alterar outra pasta ou reiniciar conversas. **Ligado/Desligado** é a seleção; **Pendente em N conversas** indica que o Pi ainda não confirmou a nova seleção naquela(s) conversa(s). O painel não confunde confirmação de leitura, confiança na pasta, conexão do MCP e resposta do editor. O fluxo de GitHub parte de uma prévia e termina na biblioteca privada, com os itens desligados.
+
+Critério de aceitação: manter jogo e site abertos; encontrar sem cadastrar, ligar só no jogo, confirmar o uso pelo Pi, desligar e tentar de novo também por um subagente. O site e seu rascunho devem continuar como estavam. Não há mudança de prompt ou de regra de QA.
+
 ## Aceitação
 
 - Instalar num perfil descartável com caminho contendo espaços, sem `pi` global como pré-requisito; repetir sem sobrescrever configurações, credenciais ou histórico de teste.

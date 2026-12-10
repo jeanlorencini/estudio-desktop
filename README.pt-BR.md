@@ -76,6 +76,10 @@ Por isso o Estúdio segue a regra **um agente primeiro, vários quando compensa*
 - **Terminal do projeto.** No **+** do painel, um shell aberto na pasta do projeto (PowerShell 7, Windows PowerShell ou `cmd`) para rodar comandos sem atrapalhar o agente.
 - **Leve.** Abas paradas são soltas da memória e voltam pelo id da conversa. Com 3 abas vivas, o app ficou entre 112 e 114 MB de memória privada e no máximo 270 MB de commit ([medições](RELATORIO.md#ram)).
 
+**Acompanhamento:** em **Ferramentas**, veja a etapa atual e a próxima do plano desta conversa. Ao reabrir, **Último registro** distingue o histórico do trabalho em andamento. [Como funciona](docs/acompanhamento/INTEGRACAO.md).
+
+**Complementos por projeto:** abra **Complementos**, digite um nome (por exemplo, `Unreal`) e ligue a skill ou o MCP só na pasta atual. O catálogo encontra itens locais e da base; **Adicionar** importa de um repositório público do GitHub para uma biblioteca privada. [Fontes, pendências de conversas e verificação da conexão](docs/COMPLEMENTOS.md).
+
 ## Como funciona
 
 <p align="center">
@@ -100,7 +104,7 @@ O setup instala o runtime privado em `%USERPROFILE%\.pi-estudio`, com os prompts
 
 ### 2. Instalar o aplicativo
 
-O instalador x64 do Estúdio Desktop 0.5.0 já inclui o BgDesk como opção. **Se já usa um BgDesk antigo e quer a associação direta por aba**, comece pela [migração](#migrar-um-bgdesk-existente) para executar o instalador uma única vez.
+O instalador x64 do Estúdio Desktop 0.8.0 inclui o BgDesk como opção. **Se já usa um BgDesk antigo e quer a associação direta por aba**, comece pela [migração](#migrar-um-bgdesk-existente) para executar o instalador uma única vez.
 
 Para **compilar** o instalador a partir do clone, instale os [pré-requisitos do Tauri para Windows](https://v2.tauri.app/start/prerequisites/) (Rust, ferramentas C++ do Visual Studio e WebView2) e o [SDK .NET do componente](components/bgdesk/global.json). Se o SDK não estiver no PATH, aponte `ESTUDIO_DOTNET` para o `dotnet.exe`. Rode:
 
@@ -141,7 +145,7 @@ Se quer trocar a versão antiga pela incluída no Estúdio, faça o backup **ant
 
 1. Salve o trabalho nas áreas do BgDesk e feche o Estúdio e os outros clientes que usam essas áreas. No ícone do BgDesk junto ao relógio, escolha **Exit**.
 2. No Explorador de Arquivos, abra `%LOCALAPPDATA%\Programs` e renomeie **somente a pasta do programa** de `BgDesk` para `BgDesk-backup` (ou outro nome livre). **Não mova `%LOCALAPPDATA%\BgDesk`**: essa é a pasta de dados.
-3. Execute o instalador 0.5.0 e escolha **Sim**. Abra o Estúdio e inicie uma nova aba: o painel já usa a associação direta. Não é preciso refazer o setup do Pi nem editar o perfil existente.
+3. Execute o instalador atual e escolha **Sim**. Abra o Estúdio e inicie uma nova aba: o painel já usa a associação direta. Não é preciso refazer o setup do Pi nem editar o perfil existente.
 
 A instalação silenciosa só inclui o componente com `/BGDESK`. Desinstalar o Estúdio preserva o BgDesk compartilhado. Veja a [origem da versão incluída](components/bgdesk/ORIGEM.md).
 

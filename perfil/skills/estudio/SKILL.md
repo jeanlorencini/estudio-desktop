@@ -62,3 +62,4 @@ When the request already has one clear domain, use that specialist directly. For
 - Make interfaces responsive without horizontal overflow.
 - Do not leave a development server running after the turn.
 - Verify in proportion to the change. Never claim visual or behavior checks that were not actually performed.
+- Give a new project a short `README.md`: what it is, how to run, test and build it. For a richer README, its visuals, or preparing and publishing the repository, read `../repositorio/SKILL.md`.

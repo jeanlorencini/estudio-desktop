@@ -79,6 +79,10 @@ That is why Estúdio follows **single agent first, more agents when it pays off*
 - **Project terminal.** The panel's **+** opens a shell in the project folder (PowerShell 7, Windows PowerShell or `cmd`), so you can run commands without disturbing the agent.
 - **Light on memory.** Idle tabs are released from memory and come back through the conversation id. With 3 live tabs, the app used 112 to 114 MB of private memory and at most 270 MB of commit ([measurements, in Portuguese](RELATORIO.md#ram)).
 
+**Task tracking:** in **Ferramentas → Acompanhamento**, see the current and next steps of this conversation’s plan. On resume, **Último registro** distinguishes the last recorded plan from live work. [How it works (Portuguese)](docs/acompanhamento/INTEGRACAO.md).
+
+**Per-project add-ons:** open **Complementos**, type a name (such as `Unreal`), and enable the skill or MCP server for just that folder. The catalog discovers local and built-in items; **Adicionar** can import from a public GitHub repository into the Desktop's private library. [Discovery, pending conversations and connection checks (Portuguese)](docs/COMPLEMENTOS.md).
+
 ## How it works
 
 <p align="center">
@@ -103,7 +107,7 @@ Setup installs the private runtime in `%USERPROFILE%\.pi-estudio`, with the prom
 
 ### 2. Install the app
 
-The Estúdio Desktop 0.5.0 x64 installer includes BgDesk as an option. **If you already use an older BgDesk and want each test area linked directly to its tab**, start with the [migration steps](#migrate-an-existing-bgdesk-install) so you only need to run the installer once.
+The Estúdio Desktop 0.8.0 x64 installer includes BgDesk as an option. **If you already use an older BgDesk and want each test area linked directly to its tab**, start with the [migration steps](#migrate-an-existing-bgdesk-install) so you only need to run the installer once.
 
 To **build** the installer from a clone, install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ build tools and WebView2) and the [component's .NET SDK](components/bgdesk/global.json). Set `ESTUDIO_DOTNET` to the SDK's `dotnet.exe` if it is not on PATH. Run:
 
@@ -144,7 +148,7 @@ To switch from an older version to the one bundled with Estúdio, make the backu
 
 1. Save work in all BgDesk areas, then close Estúdio and any other clients using those areas. From the BgDesk icon in the system tray, select **Exit**.
 2. In File Explorer, open `%LOCALAPPDATA%\Programs` and rename **only the program folder** from `BgDesk` to `BgDesk-backup` (or another unused name). **Do not move `%LOCALAPPDATA%\BgDesk`**: that folder contains user data.
-3. Run the 0.5.0 installer and select **Sim**. Open Estúdio and start a new tab: its panel now uses direct per-tab association. You do not need to rerun Pi setup or edit your existing profile.
+3. Run the current installer and select **Sim**. Open Estúdio and start a new tab: its panel now uses direct per-tab association. You do not need to rerun Pi setup or edit your existing profile.
 
 Silent installation only includes the component with `/BGDESK`. Uninstalling Estúdio leaves the shared BgDesk installation in place. See [component provenance](components/bgdesk/ORIGEM.md).
 

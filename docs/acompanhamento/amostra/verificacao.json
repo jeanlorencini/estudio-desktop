@@ -1,0 +1,7 @@
+{
+  "caso": "Soma dos itens",
+  "escopo": "Aritmética da amostra transcrita da captura; não testa os cliques nem o site.",
+  "esperadoCentavos": 3100,
+  "obtidoCentavos": 3100,
+  "resultado": "passou"
+}

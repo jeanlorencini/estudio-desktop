@@ -248,8 +248,8 @@ kbd {
 }
 body.panel-hidden #panel, body.panel-hidden #splitter { display: none; }
 
-/* ---------- ferramentas: duas abas no painel existente ---------- */
-#panel-tools { flex: none; display: flex; gap: 4px; padding: 4px 8px 0; background: var(--mantle); border-bottom: 1px solid var(--surface0); }
+/* ---------- ferramentas do painel ---------- */
+#panel-tools { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 0; background: var(--mantle); border-bottom: 1px solid var(--surface0); }
 .tool-tab {
   display: inline-flex; align-items: center; gap: 7px; min-height: 30px;
   padding: 0 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 5px 5px 0 0;
@@ -289,6 +289,32 @@ body.panel-hidden #panel, body.panel-hidden #splitter { display: none; }
 .tab-close:hover { background: var(--surface1); color: var(--text); }
 .tab-close:active { transform: translateY(-50%) scale(0.92); }
 .tool-pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#tool-trail-pane { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--surface1) transparent; }
+#tool-trail-pane:focus-visible { outline: 2px solid var(--mauve); outline-offset: -2px; }
+.trail-body { padding: clamp(14px, 2vw, 28px); user-select: text; overflow-wrap: anywhere; }
+.trail-body h2 { margin: 0; font-size: 16px; font-weight: 650; }
+#trail-notice { margin-bottom: 20px; }
+#trail-notice[data-waiting="true"] h2 { color: var(--yellow); }
+#trail-note { margin: 6px 0 10px; color: var(--subtext0); }
+#trail-plan header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--surface1); }
+#trail-meta, .trail-list small { font-size: 12px; font-weight: 400; color: var(--subtext0); }
+#trail-meta { display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+#trail-complete { color: var(--green); font-weight: 600; margin: 14px 0 0; }
+.trail-list { padding: 0; margin: 12px 0; list-style: none; }
+.trail-list li { display: grid; position: relative; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; padding: 9px 0 15px; }
+.trail-list li:not(:last-child)::after { content: ''; position: absolute; left: 11px; top: 30px; bottom: -7px; border-left: 1px solid var(--surface1); }
+.trail-list small, .trail-list strong { display: block; }
+.trail-list strong { margin-top: 4px; font-size: 15px; font-weight: 500; line-height: 1.35; }
+.trail-list i { justify-self: center; margin-top: 3px; width: 13px; height: 13px; border: 1.5px solid var(--subtext0); border-radius: 50%; }
+.trail-list [data-step="completed"] i { border: 0; border-radius: 0; width: 10px; height: 6px; margin-top: 6px; border-left: 1.5px solid var(--green); border-bottom: 1.5px solid var(--green); transform: rotate(-45deg); }
+.trail-list [data-step="in_progress"] i { background: var(--blue); border: 3px solid var(--base); outline: 2px solid var(--blue); }
+.trail-list [data-step="in_progress"] small { color: var(--blue); }
+#trail-rows :is([data-step="in_progress"], [data-step="record"]) strong { font-size: clamp(19px, 1.6vw, 24px); font-weight: 650; }
+/* No resumo a próxima etapa continua à vista mesmo se a anterior tiver 500 caracteres.
+   O controle antes da lista não se desloca ao abrir; a lista completa nunca corta texto. */
+.trail-list[data-summary="true"] strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.trail-list[data-summary="true"] :is([data-step="in_progress"], [data-step="record"]) strong { -webkit-line-clamp: 3; }
+#trail-screen { margin-top: 10px; }
 #tool-terminal-pane { background: var(--crust); }
 #shell-head {
   display: flex; align-items: center; gap: 8px; padding: 5px 9px; min-height: 34px;

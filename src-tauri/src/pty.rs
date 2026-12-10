@@ -8,7 +8,7 @@ use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// Junta a saída por até 4 ms (ou 256 KB) antes de mandar para a interface.
 const BATCH_WINDOW: Duration = Duration::from_millis(4);
 const BATCH_MAX: usize = 256 * 1024;
-/// Um relatório OSC maior que isso não é do pi (o dele tem no máximo 2.048 bytes).
+/// Limite dos relatórios de estado/identidade; só o envelope 7582 tem o limite de uma lista de etapas.
 const OSC_MAX: usize = 4096;
 
 pub struct PtySession {
@@ -83,6 +83,9 @@ pub enum Report {
     Blocked { kind: Option<String>, message: Option<String> },
     /// Sessão em uso, com o PID do pi que mandou o relatório (conferido depois na árvore da aba).
     Session { pid: u32, id: String },
+    /// A ponte da TUI leu esta revisão; None invalida a confirmação em /reload ou troca de sessão.
+    Addons { pid: u32, revision: Option<u64>, trusted: bool },
+    Plan { pid: u32, plan: crate::trail::Plan },
 }
 
 /// Texto do relatório para a interface: uma linha, sem caracteres de controle, até 160 caracteres.
@@ -99,20 +102,23 @@ fn clean_message(text: &str) -> Option<String> {
     Some(out)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Lê os OSC 7501 e 7577 do fluxo, sem mexer nele (o xterm ignora esses códigos).
+/// Lê os OSC 7501, 7577, 7581 e 7582 do fluxo, sem mexer nele (o xterm ignora esses códigos).
 /// Um relatório pode vir cortado entre dois pedaços: o começo dele espera o resto.
 pub struct OscScanner {
     carry: Vec<u8>,
     token: String,
+    addon_token: String,
+    addon_seq: u64,
+    plan_seq: u64,
 }
 
 impl OscScanner {
-    pub fn new(token: String) -> Self {
-        Self { carry: Vec::new(), token }
+    pub fn new(token: String, addon_token: String) -> Self {
+        Self { carry: Vec::new(), token, addon_token, addon_seq: 0, plan_seq: 0 }
     }
 
     pub fn feed(&mut self, data: &[u8]) -> Vec<Report> {
@@ -129,7 +135,8 @@ impl OscScanner {
             let mut end = None;
             let mut cut = false;
             let mut j = body_start;
-            while j < buf.len() && j - body_start <= OSC_MAX {
+            let limit = if buf[body_start..].starts_with(b"7582;") { crate::trail::OSC_MAX } else { OSC_MAX };
+            while j < buf.len() && j - body_start <= limit {
                 if buf[j] == 0x07 {
                     end = Some((j, j + 1));
                     break;
@@ -139,25 +146,26 @@ impl OscScanner {
                         cut = true;
                         break;
                     }
-                    end = Some((j, if buf[j + 1] == b'\\' { j + 2 } else { j + 1 }));
+                    end = Some((j, if buf[j + 1] == b'\\' { j + 2 } else { j }));
                     break;
                 }
                 j += 1;
             }
             match end {
                 Some((stop, next)) => {
-                    if let Ok(body) = std::str::from_utf8(&buf[body_start..stop]) {
-                        if let Some(r) = self.parse(body) {
-                            out.push(r);
+                    if next > stop {
+                        if let Ok(body) = std::str::from_utf8(&buf[body_start..stop]) {
+                            if let Some(r) = self.parse(body) {
+                                out.push(r);
+                            }
                         }
                     }
                     i = next;
                 }
                 None => {
                     // Cortado no fim do pedaço: espera o resto. Longo demais: descarta.
-                    if (cut || j >= buf.len()) && buf.len() - pos <= OSC_MAX {
-                        keep = Some(pos);
-                    }
+                    if j < buf.len() && !cut { i = j; continue; }
+                    if buf.len() - body_start <= limit + 1 { keep = Some(pos); }
                     i = buf.len();
                     break;
                 }
@@ -178,7 +186,27 @@ impl OscScanner {
         out
     }
 
-    fn parse(&self, body: &str) -> Option<Report> {
+    fn parse(&mut self, body: &str) -> Option<Report> {
+        if body.starts_with("7582;") {
+            let (pid, plan) = crate::trail::parse(body, &self.addon_token, self.plan_seq)?;
+            self.plan_seq = plan.seq;
+            return Some(Report::Plan { pid, plan });
+        }
+        if let Some(rest) = body.strip_prefix("7581;") {
+            // Campos decimais limitados, sem nomes, caminhos, prompts ou conteúdo da configuração.
+            const MAX_SAFE: u64 = (1 << 53) - 1;
+            if self.addon_token.is_empty() || rest.len() > 128 { return None; }
+            let (signed, mac) = rest.rsplit_once(';')?;
+            let mut f = signed.split(';');
+            let pid = f.next()?.parse::<u32>().ok()?;
+            let seq = f.next()?.parse::<u64>().ok()?;
+            let revision = match f.next()? { "-" => None, v => Some(v.parse::<u64>().ok()?) };
+            let trusted = match f.next()? { "0" => false, "1" if revision.is_some() => true, _ => return None };
+            if f.next().is_some() || pid == 0 || seq <= self.addon_seq || seq > MAX_SAFE || revision.is_some_and(|n| n > MAX_SAFE) { return None; }
+            if mac != hex(&Sha256::digest(format!("{signed}:{}", self.addon_token).as_bytes())) { return None; }
+            self.addon_seq = seq;
+            return Some(Report::Addons { pid, revision, trusted });
+        }
         if let Some(rest) = body.strip_prefix("7501;") {
             let field = |name: &str| rest.split(':').find_map(|kv| kv.strip_prefix(name));
             let state = field("state=")?;
@@ -253,6 +281,8 @@ pub fn spawn(
     rows: u16,
     playwright_config: Option<&std::path::Path>,
     bgdesk_session: &str,
+    preload: &Path,
+    addon_store: &Path,
     mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
     mut on_report: impl FnMut(Report) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
@@ -262,7 +292,7 @@ pub fn spawn(
     })?;
     // Igual a digitar `estudio -c` num terminal: o .cmd roda pelo cmd.exe e repassa os argumentos ao pi.
     let mut cmd = CommandBuilder::new(cmd_exe());
-    cmd.arg("/c");
+    cmd.args(["/d", "/c"]);
     cmd.arg(script.as_os_str());
     match session.filter(|s| valid_session_id(s)) {
         Some(id) => {
@@ -271,6 +301,7 @@ pub fn spawn(
         }
         None => cmd.arg("-c"),
     }
+    addon_env(&mut cmd, Path::new(folder), preload, addon_store)?;
     cmd.cwd(folder);
     // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
@@ -290,13 +321,33 @@ pub fn spawn(
         cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
     }
 
-    let mut scanner = OscScanner::new(token);
+    let addon_token = random_token();
+    cmd.env("ESTUDIO_ADDON_ACK_TOKEN", &addon_token); // nunca reutilizar o token OSC 7577, nem um valor herdado
+    let mut scanner = OscScanner::new(token, addon_token);
     run_pty(generation, cols, rows, cmd, "o estúdio", move |batch| {
         for report in scanner.feed(&batch) {
             on_report(report);
         }
         on_data(batch);
     }, on_exit)
+}
+
+/// Somente o lançador do Pi e seus filhos herdam a política. Nada passa pelo `%*` do cmd.
+fn addon_env(cmd: &mut CommandBuilder, project: &Path, preload: &Path, store: &Path) -> Result<(), String> {
+    let invalid = "Caminho inválido ao preparar os complementos da conversa.";
+    // O parser de NODE_OPTIONS consome barras invertidas entre aspas.
+    let file = preload.to_str().ok_or(invalid)?.replace('\\', "/");
+    if !Path::new(&file).is_absolute() || file.contains('"') || file.chars().any(char::is_control)
+        || !project.is_absolute() || !store.is_absolute() {
+        return Err(invalid.into());
+    }
+    // Consumir a chave antes de um --require herdado que possa iniciar processos auxiliares.
+    let mut options = std::ffi::OsString::from(format!("--require=\"{file}\""));
+    if let Some(rest) = cmd.get_env("NODE_OPTIONS").filter(|v| !v.is_empty()) { options.push(" "); options.push(rest); }
+    cmd.env("NODE_OPTIONS", options);
+    cmd.env("ESTUDIO_ADDON_STORE", store);
+    cmd.env("ESTUDIO_ADDON_PROJECT", project);
+    Ok(())
 }
 
 /// O prompt do usuário (do perfil dele ou o padrão) ganha só o aviso de pasta atual do Windows
@@ -448,7 +499,7 @@ mod tests {
 
     #[test]
     fn reads_status() {
-        let mut s = OscScanner::new("t".into());
+        let mut s = OscScanner::new("t".into(), String::new());
         let r = s.feed(b"abc\x1b]7501;state=working:app=pi\x1b\\def\x1b]7501;state=done:app=pi:msg=eA==\x07");
         assert_eq!(r, vec![Report::Status("working".into()), Report::Status("done".into())]);
         assert!(s.feed(b"\x1b]7501;state=hacked\x07").is_empty());
@@ -457,7 +508,7 @@ mod tests {
 
     #[test]
     fn reads_blocked_with_kind_and_question() {
-        let mut s = OscScanner::new("t".into());
+        let mut s = OscScanner::new("t".into(), String::new());
         let msg = base64::engine::general_purpose::STANDARD.encode("Qual   layout?\u{7}\nlinha 2");
         let r = s.feed(format!("\x1b]7501;state=blocked:app=pi:kind=question:msg={msg}\x1b\\").as_bytes());
         assert_eq!(r, vec![Report::Blocked { kind: Some("question".into()), message: Some("Qual layout?".into()) }]);
@@ -472,7 +523,7 @@ mod tests {
 
     #[test]
     fn status_split_between_chunks() {
-        let mut s = OscScanner::new("t".into());
+        let mut s = OscScanner::new("t".into(), String::new());
         assert!(s.feed(b"texto \x1b").is_empty());
         assert!(s.feed(b"]75").is_empty());
         assert!(s.feed(b"01;state=id").is_empty());
@@ -484,15 +535,94 @@ mod tests {
     #[test]
     fn resume_needs_valid_mac_and_uuid() {
         let id = "01a2460a-1710-7070-96a2-1656c890bcff";
-        let mut s = OscScanner::new("segredo".into());
+        let mut s = OscScanner::new("segredo".into(), String::new());
         assert_eq!(s.feed(&resume("segredo", id)), vec![Report::Session { pid: 4242, id: id.into() }]);
         // Token errado (relatório forjado por quem não tem o token): recusado.
         assert!(s.feed(&resume("outro", id)).is_empty());
         // Id que não é UUID (um caminho, ou algo para injetar argumentos): recusado.
         assert!(s.feed(&resume("segredo", "--extension=x")).is_empty());
         // Sem token (falha da fonte aleatória), nada é aceito.
-        let mut s = OscScanner::new(String::new());
+        let mut s = OscScanner::new(String::new(), String::new());
         assert!(s.feed(&resume("", id)).is_empty());
+    }
+
+    #[test]
+    fn addon_ack_is_scoped_bounded_and_invalidated_in_order() {
+        let frame = |body: &str, key: &str| {
+            let mac = hex(&Sha256::digest(format!("{body}:{key}").as_bytes()));
+            format!("\x1b]7581;{body};{mac}\x07").into_bytes()
+        };
+        let mut s = OscScanner::new("resume".into(), "addons".into());
+        let ack = frame("42;1;0;1", "addons");
+        assert!(s.feed(&frame("42;1;0;1", "resume")).is_empty());
+        assert!(s.feed(&ack[..4]).is_empty());
+        assert_eq!(s.feed(&ack[4..]), vec![Report::Addons { pid: 42, revision: Some(0), trusted: true }]);
+        for body in ["42;2;9007199254740992;1", "42;2;2;2", "42;2;-;1", "0;2;0;0", "42;2;0;1;extra"] {
+            assert!(s.feed(&frame(body, "addons")).is_empty());
+        }
+        assert_eq!(s.feed(&frame("42;2;-;0", "addons")), vec![Report::Addons { pid: 42, revision: None, trusted: false }]);
+        assert!(s.feed(&ack).is_empty(), "replay depois de /reload");
+        assert_eq!(s.feed(&frame("42;3;9007199254740991;0", "addons")), vec![Report::Addons { pid: 42, revision: Some(9007199254740991), trusted: false }]);
+        assert!(OscScanner::new("addons".into(), String::new()).feed(&ack).is_empty());
+        // Um OSC sem terminador ou grande demais não autentica nem engole o próximo relatório.
+        let mut broken = frame("42;50;9;1", "addons"); broken.pop();
+        broken.extend_from_slice(b"\x1b[0m\x1b]7581;"); broken.extend(vec![b'x'; OSC_MAX + 20]);
+        broken.extend(frame("42;4;4;1", "addons"));
+        assert_eq!(s.feed(&broken), vec![Report::Addons { pid: 42, revision: Some(4), trusted: true }]);
+    }
+
+    #[test]
+    fn plan_is_scoped_ordered_and_survives_a_split_full_unicode_list() {
+        let id = "01a2460a-1710-7070-96a2-1656c890bcff";
+        let frame = |seq, branch, kind, data: serde_json::Value, key| {
+            let signed = format!("7582;42;{seq};{id};{branch};{kind};{}", b64(&data.to_string()));
+            let mac = hex(&Sha256::digest(format!("{signed}:{key}")));
+            format!("\x1b]{signed};{mac}\x1b\\").into_bytes()
+        };
+        let full = serde_json::Value::Array((0..12).map(|_| serde_json::json!({"step":"🧭".repeat(500), "status":"pending"})).collect());
+        let mut s = OscScanner::new("pi".into(), "desk".into());
+        let good = frame(1, 1, "restore", full.clone(), "desk");
+        let reports: Vec<_> = good.chunks(397).flat_map(|part| s.feed(part)).collect();
+        assert!(matches!(&reports[..], [Report::Plan { pid: 42, plan }] if plan.seq == 1));
+        assert!(s.feed(&good).is_empty());
+        assert!(s.feed(&frame(2, 1, "update", full, "pi")).is_empty());
+        for data in [serde_json::json!([]), serde_json::json!([{"step":"x","status":"unknown"}]),
+            serde_json::json!([{"step":"a","status":"in_progress"},{"step":"b","status":"in_progress"}]),
+            serde_json::json!([{"step":"x".repeat(501),"status":"pending"}])] {
+            assert!(s.feed(&frame(2, 1, "update", data, "desk")).is_empty());
+        }
+        assert!(matches!(&s.feed(&frame(2, 1, "leave", serde_json::json!([]), "desk"))[..], [Report::Plan { plan, .. }] if plan.seq == 2));
+    }
+
+    #[test]
+    fn pi_preload_survives_spaces_and_reaches_a_node_child_without_skill_argv() {
+        use std::process::Command;
+        use std::os::windows::process::CommandExt;
+        let temp = tempfile::tempdir().unwrap();
+        let resources = temp.path().join("Estúdio & 100%");
+        let dir = resources.join("complementos");
+        let project = temp.path().join("pasta do projeto");
+        let store = temp.path().join("preferências");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(dir.join("preload.cjs"), "global.estudioProbe = [process.env.ESTUDIO_ADDON_PROJECT, process.env.ESTUDIO_ADDON_STORE];").unwrap();
+        let preload = crate::catalog::packaged(&resources.canonicalize().unwrap(), "preload.cjs").unwrap();
+        let mut pi = CommandBuilder::new(cmd_exe());
+        pi.env("NODE_OPTIONS", "--no-warnings");
+        let argv = pi.get_argv().clone();
+        addon_env(&mut pi, &project, &preload, &store).unwrap();
+        assert_eq!(*pi.get_argv(), argv);
+        let opts = pi.get_env("NODE_OPTIONS").unwrap().to_str().unwrap();
+        assert!(opts.starts_with("--require=\"") && opts.ends_with("\" --no-warnings"));
+        let mut node = Command::new(crate::catalog::node_exe(std::slice::from_ref(&project)).unwrap());
+        for key in ["NODE_OPTIONS", "ESTUDIO_ADDON_STORE", "ESTUDIO_ADDON_PROJECT"] {
+            node.env(key, pi.get_env(key).unwrap());
+        }
+        let output = node.current_dir(&project).creation_flags(0x0800_0000).args(["-e",
+            "process.stdout.write(require('node:child_process').execFileSync(process.execPath, ['-p', 'JSON.stringify(global.estudioProbe)'], {windowsHide:true}));"
+        ]).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(), serde_json::json!([project, store]));
     }
 
     #[test]

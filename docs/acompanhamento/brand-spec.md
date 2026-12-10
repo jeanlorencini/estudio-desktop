@@ -1,0 +1,9 @@
+# Materiais do estudo
+
+**A autoridade visual é o Estúdio em uso.** [CSS atual](../../src/style.css), [estrutura das ferramentas](../../index.html), [símbolo oficial](../../src-tauri/icons/source.svg) e [captura real](../../assets/readme/estudio-desktop.jpg) foram conferidos. A captura antecede a inclusão do botão Complementos; para a estrutura atual prevalece o HTML. O estudo é um recorte do painel, não uma reprodução de todos os controles da janela.
+
+- Usar o arquivo original do ícone (ou sua matriz vetorial), sem redesenho. A coluna azul do símbolo já sugere a relação terminal/painel; não inventar marca para a nova função.
+- `#11111b` (fundo do terminal), `#181825` (barra), `#1e1e2e` (painel), `#313244` (divisória), `#a6adc8` e `#cdd6f4` (texto), `#cba6f7` (seleção/foco), `#89b4fa` (em curso), `#f9e2af` (pedido humano), `#f38ba8` (falha). Verde para uma constatação local, não para a saúde de todo um projeto. Texto e forma acompanham a cor.
+- Segoe UI Variable Text/Segoe UI no Windows. Mono para caminhos, saída e horários. Divisórias estruturais; nada pulsa para pedir atenção na nova superfície. Não mudar o comportamento dos avisos existentes.
+- **Duas imagens úteis**, escolhidas entre o material do README e da pasta [evidências](../evidencias/): a cafeteria fornece o objeto da tarefa e o [painel de navegador](../evidencias/painel-navegador.png) confirma a posição do quadro e de “Só para assistir”. Só o recorte da cafeteria é reproduzido nos rascunhos: [pedido.webp](design-demos/pedido.webp), 639 × 359. Preserva a captura original, sem texto do terminal, reconstrução da página ou dados de pessoas. O creme é da **página observada**, não uma troca de tema da janela.
+- O [quadro de pesquisa](referencias/fontes.jpg) é documentação, com capturas e autoria identificadas em [Fontes](product-facts.md). Não usar marcas, imagens ou editores das referências como decoração na janela do Estúdio.
