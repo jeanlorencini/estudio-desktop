@@ -4,5 +4,10 @@
   "defaultThinkingLevel": "medium",
   "enabledModels": ["**"],
   "defaultTools": ["read", "bash", "edit", "write", "grep", "find", "ls"],
-  "quietStartup": "header"
+  "quietStartup": "header",
+  "compaction": {
+    "modelOverrides": {
+      "cliproxy/claude-opus-5-5": { "reserveTokens": 600000, "keepRecentTokens": 60000 }
+    }
+  }
 }
