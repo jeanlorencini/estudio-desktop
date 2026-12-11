@@ -31,6 +31,27 @@ try {
 	touch("native/CMakeLists.txt");
 	assert.deepEqual([...detectFacts(dir)].sort(), ["cpp", "javascript", "python", "rust", "tauri"]);
 
+	// Projeto Node sem package.json: os próprios .js, .mjs, .cjs e .ts revelam javascript.
+	for (const file of ["servidor.js", "lib/util.mjs", "lib/velho.cjs", "src/tipos.ts"]) {
+		const solo = mkdtempSync(join(tmpdir(), "fatos-js-"));
+		try {
+			mkdirSync(join(solo, file, ".."), { recursive: true });
+			writeFileSync(join(solo, file), "");
+			writeFileSync(join(solo, "app.py"), "");
+			assert.deepEqual([...detectFacts(solo)].sort(), ["javascript", "python"], file);
+		} finally {
+			rmSync(solo, { recursive: true, force: true });
+		}
+	}
+	// Nomes parecidos não contam.
+	const other = mkdtempSync(join(tmpdir(), "fatos-js-"));
+	try {
+		for (const name of ["notas.json", "leia.jsx.txt", "x.tsv", "js"]) writeFileSync(join(other, name), "");
+		assert.deepEqual([...detectFacts(other)], []);
+	} finally {
+		rmSync(other, { recursive: true, force: true });
+	}
+
 	// Frontmatter: metadata.facts separado por espaço ou vírgula; sem metadata, nenhum.
 	assert.deepEqual(skillFacts("---\nname: rust\ndescription: x\nmetadata:\n  facts: rust tauri\n---\n# R"), ["rust", "tauri"]);
 	assert.deepEqual(skillFacts("---\r\nname: py\r\nmetadata:\r\n  author: a\r\n  facts: \"python\"\r\n---\r\n"), ["python"]);

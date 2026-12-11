@@ -18,10 +18,10 @@ if exist ".git" if not exist ".codegraph" "%NODE%" "%CODEGRAPH%" init . >nul 2>&
 rem Sem --model fixo: o Pi pode retomar a escolha da conversa ou abrir sem login.
 "%NODE%" "%PI%" --agent-dir "%ESTUDIO%\agent" ^
   --no-skills --skill "%ESTUDIO%\skills" ^
-  --no-extensions -e builtin:mcp ^
+  --no-extensions -e builtin:mcp -e builtin:tool-search ^
   -e "%ESTUDIO%\extensions\design-context.ts" -e "%ESTUDIO%\extensions\plan.ts" ^
   -e "%ESTUDIO%\extensions\subagent\index.ts" -e "%ESTUDIO%\extensions\questionnaire.ts" ^
-  -e "%ESTUDIO%\extensions\session-images.ts" -e "%ESTUDIO%\extensions\fatos.ts" ^
+  -e "%ESTUDIO%\extensions\session-images.ts" -e "%ESTUDIO%\extensions\fatos.ts" -e "%ESTUDIO%\extensions\sessao-paralela.ts" ^
   -e "%ESTUDIO%\runtime\node_modules\@tmustier\pi-session-hud\pi-session-hud.ts" ^
   --no-prompt-templates --append-system-prompt "%ESTUDIO%\prompt.md" %EXTRA% ^
   %*

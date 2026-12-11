@@ -123,7 +123,7 @@ function mcpConfig(node, entries, bgdesk) {
     mcpServers: {
       playwright: {
         command: node, args: [entries.playwright, "--headless", "--isolated", "--browser", "msedge"],
-        exposure: "direct", description: "Navegação e verificação de aplicativos web no navegador.",
+        exposure: "deferred", description: "Carregue com tool_search (query \"playwright\", limit 30). Navegação e verificação de aplicativos web no navegador.",
       },
       codegraph: {
         command: node, args: [entries.codegraph, "serve", "--mcp"],

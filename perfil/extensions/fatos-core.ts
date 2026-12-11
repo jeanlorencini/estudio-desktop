@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** Cada fato e os nomes de arquivo que o revelam. */
 const RULES: ReadonlyArray<{ fact: string; test: (name: string) => boolean }> = [
-	{ fact: "javascript", test: (n) => ["package.json", "tsconfig.json", "jsconfig.json", "deno.json"].includes(n) },
+	{ fact: "javascript", test: (n) => ["package.json", "tsconfig.json", "jsconfig.json", "deno.json"].includes(n) || /\.(js|mjs|cjs|ts)$/i.test(n) },
 	{ fact: "rust", test: (n) => n === "Cargo.toml" },
 	{ fact: "tauri", test: (n) => n === "tauri.conf.json" || n === "tauri.conf.json5" },
 	{ fact: "cpp", test: (n) => n === "CMakeLists.txt" || n === "meson.build" || /\.(vcxproj|cpp|cc|cxx|hpp|hh)$/i.test(n) },

@@ -26,9 +26,9 @@ for r in $(seq 1 "$REPS"); do for t in "${TAREFAS[@]}"; do for v in "${VARS[@]}"
   sentinela 5173; sentinela 5199
   ini=$(date +%s)
   (cd "$D" && env -u PORT timeout 2100 "$PI" -p --agent-dir "$BASE/agent" --session-dir "$(cygpath -m "$S")" \
-    --no-skills --skill "$sk" --no-extensions -e builtin:mcp \
+    --no-skills --skill "$sk" --no-extensions -e builtin:mcp -e builtin:tool-search \
     -e "$BASE/extensions/design-context.ts" -e "$BASE/extensions/plan.ts" -e "$BASE/extensions/subagent/index.ts" \
-    -e "$BASE/extensions/questionnaire.ts" -e "$BASE/extensions/session-images.ts" -e "$BASE/extensions/fatos.ts" \
+    -e "$BASE/extensions/questionnaire.ts" -e "$BASE/extensions/session-images.ts" -e "$BASE/extensions/fatos.ts" -e "$BASE/extensions/sessao-paralela.ts" \
     --no-prompt-templates --append-system-prompt "$(cygpath -m "$H/variantes/$v/prompt.md")" \
     --append-system-prompt "The user's own instructions for every project follow. Apply them unless they conflict with the current request, which takes precedence." \
     --append-system-prompt "$BASE/minhas-instrucoes.md" --model "$MODELO" --thinking "$ESFORCO" \

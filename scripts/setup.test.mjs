@@ -48,11 +48,17 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
   assert.deepEqual(mcp.playwright.args.slice(1), ["--headless", "--isolated", "--browser", "msedge"]);
   assert.equal(mcp.codegraph.command, input.node);
   assert.equal(mcp.bgdesk, undefined);
+  // Playwright carrega pelo tool_search; o codegraph, usado no início de toda mudança, fica declarado.
+  assert.equal(mcp.playwright.exposure, "deferred");
+  assert.match(mcp.playwright.description, /tool_search/);
+  assert.equal(mcp.codegraph.exposure, "direct");
 
   const cmd = read(launcher);
   assert.match(cmd, /set "NODE=.*Node %% LTS/);
-  assert.match(cmd, /--no-extensions -e builtin:mcp/);
+  assert.match(cmd, /--no-extensions -e builtin:mcp -e builtin:tool-search/);
   assert.match(cmd, /pi-session-hud\.ts/);
+  assert.match(cmd, /extensions\\sessao-paralela\.ts/);
+  assert(existsSync(join(profile, "extensions", "sessao-paralela-core.ts")));
   assert.match(cmd, /^set "PI_SKIP_VERSION_CHECK=1"$/m);
   assert.match(cmd, /--append-system-prompt "%ESTUDIO%\\prompt\.md" %EXTRA%/);
   assert.doesNotMatch(cmd, /@@|rate-limit-retry|^\s+--model /m);
