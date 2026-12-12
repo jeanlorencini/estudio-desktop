@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { seedProfile } from "./setup.mjs";
+import { AGENT_REACH_WHEEL, prepareAgentReach, prepareYoutubeJs, seedProfile } from "./setup.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
 const put = (path, text) => {
@@ -69,6 +69,64 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
   assert.equal(cmd.replaceAll("\r\n", "").includes("\n"), false);
   assert(existsSync(join(profile, "skills", "estudio", "SKILL.md")));
   assert(!existsSync(join(profile, "extensions", "plan.check.ts")));
+  // Lançador do Agent-Reach isolado (YouTube e Reddit no web_search), sem o npm global no PATH.
+  assert.match(read(join(profile, "agent-reach", "agent-reach.cmd")), /set "USERPROFILE=%AR%home"[\s\S]*%APPDATA%\\npm/);
+});
+
+test("instala o Agent-Reach só na pasta do perfil, fixado por versão e hash, e nunca roda o setup dele", (t) => {
+  const { profile } = fixture(t);
+  const calls = [];
+  const run = (cmd, args, opts) => { calls.push({ cmd, args, env: opts.env }); return { status: 0 }; };
+  assert.equal(prepareAgentReach(profile, { uv: null, run }).status, "sem-uv");
+  assert.equal(calls.length, 0);
+  const r = prepareAgentReach(profile, { uv: "C:\\uv\\uv.exe", run });
+  assert.equal(r.status, "instalado");
+  const dir = join(profile, "agent-reach");
+  assert.deepEqual(calls.map((c) => c.args.slice(0, 2)), [["venv", "--quiet"], ["pip", "install"]]);
+  assert(calls[1].args.includes(`agent-reach @ ${AGENT_REACH_WHEEL.url}#sha256=${AGENT_REACH_WHEEL.sha256}`));
+  assert.match(AGENT_REACH_WHEEL.url, /releases\/download\/v1\.6\.2\/agent_reach-1\.6\.2-py3-none-any\.whl$/);
+  for (const c of calls) {
+    assert.equal(c.env.UV_CACHE_DIR, join(dir, "uv-cache"));
+    assert.equal(c.env.UV_NO_CONFIG, "1");
+    assert.equal(c.env.UV_TOOL_DIR, join(dir, "uv-tools"));
+  }
+  assert(calls.every((c) => !c.args.some((a) => /^(tool|setup)$/.test(a))));
+  // Já instalado: não mexe; falha do uv vira aviso, não erro do setup.
+  put(join(dir, "venv", "Scripts", "agent-reach.exe"), "x");
+  assert.equal(prepareAgentReach(profile, { uv: "C:\\uv\\uv.exe", run: () => assert.fail("não deveria rodar") }).status, "existente");
+  rmSync(join(dir, "venv"), { recursive: true });
+  assert.equal(prepareAgentReach(profile, { uv: "C:\\uv\\uv.exe", run: () => ({ status: 2 }) }).status, "falhou");
+});
+
+test("instala o YouTube.js só na pasta do perfil, pelo lockfile, com o cache do npm dentro dela", (t) => {
+  const { profile } = fixture(t);
+  const dir = join(profile, "youtubejs");
+  const npm = join(profile, "npm-cli.js");
+  put(npm, "");
+  const calls = [];
+  const run = (cmd, args, opts) => {
+    calls.push({ cmd, args, cwd: opts.cwd });
+    put(join(dir, "node_modules", "youtubei.js", "package.json"), JSON.stringify({ version: "18.3.0" }));
+    return { status: 0 };
+  };
+  assert.equal(prepareYoutubeJs(profile, { npmCli: null, run }).status, "sem-npm");
+  assert.equal(prepareYoutubeJs(profile, { npmCli: npm, run }).status, "instalado");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, process.execPath);
+  assert.equal(calls[0].cwd, dir);
+  assert.deepEqual(calls[0].args.slice(0, 3), [npm, "ci", "--ignore-scripts"]);
+  assert.equal(calls[0].args[calls[0].args.indexOf("--cache") + 1], join(dir, "npm-cache"));
+  assert(!calls[0].args.some((a) => /^(-g|--global|--location=global)$/.test(a)));
+  // Versão fixada no package.json e no lockfile copiados do clone.
+  const pkg = JSON.parse(read(join(dir, "package.json")));
+  assert.equal(pkg.dependencies["youtubei.js"], "18.3.0");
+  assert.equal(JSON.parse(read(join(dir, "package-lock.json"))).packages["node_modules/youtubei.js"].version, "18.3.0");
+  // Já instalado na versão fixada: não mexe. Outra versão: reinstala. Falha do npm vira aviso.
+  assert.equal(prepareYoutubeJs(profile, { npmCli: npm, run: () => assert.fail("não deveria rodar") }).status, "existente");
+  put(join(dir, "node_modules", "youtubei.js", "package.json"), JSON.stringify({ version: "17.0.0" }));
+  assert.equal(prepareYoutubeJs(profile, { npmCli: npm, run }).status, "instalado");
+  rmSync(join(dir, "node_modules"), { recursive: true });
+  assert.equal(prepareYoutubeJs(profile, { npmCli: npm, run: () => ({ status: 1 }) }).status, "falhou");
 });
 
 test("repete a instalação sem alterar arquivos existentes, nem completar configuração pessoal", (t) => {

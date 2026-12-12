@@ -1,0 +1,12 @@
+{
+  "name": "estudio-youtubejs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "YouTube.js como reserva da ferramenta youtube do web_search",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "youtubei.js": "18.3.0"
+  }
+}

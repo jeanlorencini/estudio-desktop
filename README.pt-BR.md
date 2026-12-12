@@ -122,6 +122,19 @@ Numa conversa, use `/login` para conectar uma assinatura ou uma chave de API de 
 > [!IMPORTANT]
 > Credenciais, conversas, logs e estado pessoal não vêm do clone. Guarde chaves só na configuração local ou no ambiente, nunca no Git.
 
+## Pesquisa na web
+
+A ferramenta `web_search` faz cada pesquisa numa chamada à parte e devolve só a resposta com as fontes. Ela busca pela Exa e lê páginas pelo Jina Reader, os dois sem conta, e recorre à busca da Anthropic pelo CLIProxyAPI.
+
+Se o [uv](https://docs.astral.sh/uv/) estiver instalado, o setup também instala o [Agent-Reach](https://github.com/Panniantong/Agent-Reach) 1.6.2 em `%USERPROFILE%\.pi-estudio\agent-reach`. Com ele, o `web_search` lê legendas do YouTube e tópicos do Reddit com os comentários. Sem o uv, o resto funciona igual. O setup também instala o [YouTube.js](https://github.com/LuanRT/YouTube.js) 18.3.0 pelo npm em `%USERPROFILE%\.pi-estudio\youtubejs`; quando o Agent-Reach falha no YouTube, ou não está instalado, o `web_search` passa na hora para ele. O Reddit precisa do seu login, uma vez:
+
+```bat
+%USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd add reddit
+%USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd login reddit
+```
+
+O primeiro comando baixa um navegador próprio (uns 700 MB). O segundo o abre para você entrar na conta; uma conta secundária é mais segura, porque o Reddit pode restringir contas usadas em automação.
+
 ## Ferramentas de teste visual
 
 | Ferramenta | Para quê | Instalação |

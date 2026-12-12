@@ -125,6 +125,19 @@ In a conversation, run `/login` to connect a subscription or API key from one of
 > [!IMPORTANT]
 > Credentials, conversations, logs and personal state never come from the clone. Keep keys in your local configuration or environment, never in Git.
 
+## Web research
+
+The `web_search` tool runs each search in a separate call and returns only the answer with its sources. It searches with Exa and reads pages with Jina Reader, both without an account, and falls back to Anthropic's search through CLIProxyAPI.
+
+If [uv](https://docs.astral.sh/uv/) is installed, setup also installs [Agent-Reach](https://github.com/Panniantong/Agent-Reach) 1.6.2 in `%USERPROFILE%\.pi-estudio\agent-reach`. With it, `web_search` reads YouTube subtitles and Reddit posts with their comments. Without uv, everything else still works. Setup also installs [YouTube.js](https://github.com/LuanRT/YouTube.js) 18.3.0 with npm in `%USERPROFILE%\.pi-estudio\youtubejs`; when Agent-Reach fails on YouTube, or is not installed, `web_search` uses it right away. Reddit needs your login, once:
+
+```bat
+%USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd add reddit
+%USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd login reddit
+```
+
+The first command downloads a dedicated browser (about 700 MB). The second opens it so you can sign in; a secondary account is safer, because Reddit may restrict accounts used by automation.
+
 ## Visual testing tools
 
 | Tool | Used for | Installation |

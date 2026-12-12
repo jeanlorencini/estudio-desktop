@@ -17,8 +17,14 @@ const packages = [
 ];
 const versionedFiles = [
   "prompt.md", "minhas-instrucoes.md", "NOTICE.md", "LICENSE-ohmygame.txt", "LICENSE-pi.txt",
-  join("agent", "settings.json"),
+  join("agent", "settings.json"), join("agent-reach", "agent-reach.cmd"),
 ];
+// Agent-Reach (MIT) para YouTube e Reddit no web_search: só o pacote Python, num venv do perfil. O instalador
+// oficial e o `agent-reach setup` escrevem fora do perfil e não são usados.
+export const AGENT_REACH_WHEEL = {
+  url: "https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.2/agent_reach-1.6.2-py3-none-any.whl",
+  sha256: "09f4c416fafddd2d7a8c87c711002c258d5fe7e98c68d6f0f83fb1e0bf9f83d6",
+};
 const versionedTrees = ["skills", "extensions", join("agent", "agents")];
 const help = `Uso: npm.cmd run setup
 
@@ -95,6 +101,54 @@ function prepareRuntime(profile, npmCli) {
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+}
+
+/** Opcional: sem uv ou com falha, o web_search só fica sem YouTube e Reddit. */
+export function prepareAgentReach(profile, { uv, run }) {
+  const dir = join(profile, "agent-reach");
+  if (isFile(join(dir, "venv", "Scripts", "agent-reach.exe"))) return { status: "existente", dir };
+  if (!uv) return { status: "sem-uv", dir };
+  mkdirSync(join(dir, "home"), { recursive: true });
+  // Cache, Python baixado e ferramentas do uv ficam todos dentro da pasta, sem tocar no uv do usuário.
+  const env = {
+    ...process.env, UV_NO_CONFIG: "1", UV_CACHE_DIR: join(dir, "uv-cache"),
+    UV_PYTHON_INSTALL_DIR: join(dir, "uv-python"), UV_TOOL_DIR: join(dir, "uv-tools"), UV_TOOL_BIN_DIR: join(dir, "uv-tools", "bin"),
+  };
+  const python = join(dir, "venv", "Scripts", "python.exe");
+  const steps = [
+    ["venv", "--quiet", "--python", ">=3.10", join(dir, "venv")],
+    ["pip", "install", "--quiet", "--python", python, `agent-reach @ ${AGENT_REACH_WHEEL.url}#sha256=${AGENT_REACH_WHEEL.sha256}`],
+  ];
+  for (const args of steps) {
+    const result = run(uv, args, { cwd: dir, stdio: "inherit", env });
+    if (result.error || result.status !== 0) return { status: "falhou", dir };
+  }
+  return { status: "instalado", dir };
+}
+
+/** YouTube.js (MIT), segunda opção do YouTube no web_search, pelo lockfile de perfil/youtubejs, com o cache do npm
+ *  dentro da pasta. Opcional: sem ele, o YouTube depende só do Agent-Reach. */
+export function prepareYoutubeJs(profile, { npmCli, run }) {
+  const dir = join(profile, "youtubejs");
+  const source = join(template, "youtubejs");
+  const pinned = readJson(join(source, "package.json")).dependencies["youtubei.js"];
+  const installed = join(dir, "node_modules", "youtubei.js", "package.json");
+  const same = (name) => isFile(join(dir, name)) && readText(join(dir, name)).replaceAll("\r\n", "\n") === readText(join(source, name)).replaceAll("\r\n", "\n");
+  if (isFile(installed) && readJson(installed).version === pinned && runtimeFiles.every(same)) return { status: "existente", dir };
+  if (!isAbsolute(npmCli ?? "") || !isFile(npmCli)) return { status: "sem-npm", dir };
+  mkdirSync(dir, { recursive: true });
+  for (const name of runtimeFiles) copyFileSync(join(source, name), join(dir, name));
+  const result = run(process.execPath, [npmCli, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--update-notifier=false", "--cache", join(dir, "npm-cache")], {
+    cwd: dir, stdio: "inherit", env: process.env,
+  });
+  if (result.error || result.status !== 0 || !isFile(installed)) return { status: "falhou", dir };
+  return { status: "instalado", dir };
+}
+
+function findUv() {
+  const result = spawnSync("where.exe", ["uv"], { encoding: "utf8" });
+  const first = result.status === 0 ? result.stdout.split(/\r?\n/).find((line) => line.trim()) : null;
+  return first && isFile(first.trim()) ? first.trim() : null;
 }
 
 function* templateTree(dir) {
@@ -185,7 +239,14 @@ function main(args) {
   const entries = prepareRuntime(profile, process.env.npm_execpath);
   const result = seedProfile({ home, localAppData: process.env.LOCALAPPDATA, node: process.execPath, entries });
 
+  const reach = prepareAgentReach(profile, { uv: findUv(), run: spawnSync });
   console.log(`Perfil preparado: ${result.profile}`);
+  if (reach.status === "instalado") console.log(`Agent-Reach instalado em ${reach.dir} (YouTube e Reddit no web_search).`);
+  if (reach.status === "sem-uv") console.log("uv não encontrado: o web_search funciona, mas sem YouTube e Reddit. Instale o uv e rode o setup de novo para ativá-los.");
+  if (reach.status === "falhou") console.log(`O Agent-Reach não foi instalado em ${reach.dir}. O web_search funciona sem YouTube e Reddit; confira a saída acima e rode o setup de novo.`);
+  const ytjs = prepareYoutubeJs(profile, { npmCli: process.env.npm_execpath, run: spawnSync });
+  if (ytjs.status === "instalado") console.log(`YouTube.js instalado em ${ytjs.dir} (segunda opção do YouTube no web_search).`);
+  if (ytjs.status !== "instalado" && ytjs.status !== "existente") console.log(`O YouTube.js não foi instalado em ${ytjs.dir}. O YouTube do web_search fica só com o Agent-Reach; confira a saída acima e rode o setup de novo.`);
   if (result.preserved) console.log(`${result.preserved} arquivo(s) existentes do perfil foram preservados.`);
   const launcherStatus = result.launcherCreated ? "Lançador criado" : result.launcherMatches ? "Lançador já preparado" : "Lançador personalizado mantido";
   console.log(`${launcherStatus}: ${result.launcher}`);
