@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Roda uma avaliação pareada, em sequência e alternando as variantes.
 # uso: rodar.sh <lote> <repeticoes> <variantes separadas por vírgula> <tarefas: T3 T4 ... ou reservadas/R1 ...>
-# Variante = pasta em variantes/ com prompt.md e, opcional, skills/ (senão usa as do perfil base).
+# Variante = pasta em variantes/ com prompt.md e, opcional, skills/ (senão usa as do perfil base) e args
+# (argumentos extras do pi, um por linha). Tarefa com <T>.fixture/ copia essa pasta sobre a fixture.
 set -u
 H=$(cd "$(dirname "$0")" && pwd); LOTE=$1; REPS=$2; IFS=, read -ra VARS <<< "$3"; shift 3; TAREFAS=("$@")
 BASE=${BASE:-$(cygpath -m "$H/base")}; PI=${PI:-pi}; MODELO=${MODELO:-cliproxy/claude-opus-5-5}; ESFORCO=${ESFORCO:-medium}
@@ -21,6 +22,8 @@ for r in $(seq 1 "$REPS"); do for t in "${TAREFAS[@]}"; do for v in "${VARS[@]}"
   id=$n-$v-$r; D=$L/runs/$id; S=$L/sessions/$id
   [ -e "$S/meta.json" ] && { echo "pula $id (já existe)"; continue; }
   rm -rf "$D" "$S"; mkdir -p "$S" "$L/runs"; cp -r "$H/fixture" "$D" || exit 1
+  [ -d "${arq%.txt}.fixture" ] && { cp -r "${arq%.txt}.fixture/." "$D/" || exit 1; }
+  extra=(); [ -f "$H/variantes/$v/args" ] && mapfile -t extra < <(tr -d '\r' < "$H/variantes/$v/args")
   (cd "$D" && git init -q && git add -A && git -c user.email=p@p -c user.name=p commit -qm base && { codegraph init . >/dev/null 2>&1 || true; })
   sk=$BASE/skills; [ -d "$H/variantes/$v/skills" ] && sk=$(cygpath -m "$H/variantes/$v/skills")
   sentinela 5173; sentinela 5199
@@ -31,7 +34,7 @@ for r in $(seq 1 "$REPS"); do for t in "${TAREFAS[@]}"; do for v in "${VARS[@]}"
     -e "$BASE/extensions/questionnaire.ts" -e "$BASE/extensions/session-images.ts" -e "$BASE/extensions/fatos.ts" -e "$BASE/extensions/sessao-paralela.ts" \
     --no-prompt-templates --append-system-prompt "$(cygpath -m "$H/variantes/$v/prompt.md")" \
     --append-system-prompt "The user's own instructions for every project follow. Apply them unless they conflict with the current request, which takes precedence." \
-    --append-system-prompt "$BASE/minhas-instrucoes.md" --model "$MODELO" --thinking "$ESFORCO" \
+    --append-system-prompt "$BASE/minhas-instrucoes.md" --model "$MODELO" --thinking "$ESFORCO" "${extra[@]}" \
     "$(cat "$arq")" > "$S/final.txt" 2> "$S/stderr.txt")
   cod=$?; fim=$(date +%s)
   s1=$(vivo 5173 && echo ok || echo morto); s2=$(vivo 5199 && echo ok || echo morto)

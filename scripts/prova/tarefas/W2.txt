@@ -1,0 +1,1 @@
+Quero adicionar busca nas notas deste app. Me recomende uma abordagem com base no que os apps de notas mais bem avaliados fazem hoje e no que os usuários elogiam e criticam neles. Só a recomendação, sem implementar.

@@ -1,0 +1,13 @@
+nome; preço; categoria; estoque; destaque
+Suco de uva integral 1 L; 14,90; Bebidas; 32; sim
+Água com gás 500 ml; 3,49; Bebidas; 120; não
+Café torrado 250 g; 21,75; Bebidas; 18; sim
+Pão de fermentação natural; 18,00; Padaria; 9; sim
+Bisnaguinha 300 g; 8,39; Padaria; 44; não
+Bolo de cenoura; 26,50; Padaria; 6; não
+Detergente neutro 500 ml; 2,99; Limpeza; 200; não
+Sabão em pó 1,6 kg; 1.024,00; Limpeza; 3; não
+Esponja dupla face (4 un.); 7,45; Limpeza; 75; não
+Banana prata (kg); 6,98; Hortifruti; 0; não
+Tomate italiano (kg); 9,90; Hortifruti; 58; sim
+Alface crespa; 4,25; Hortifruti; 27; não

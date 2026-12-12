@@ -1,0 +1,1 @@
+Preciso cadastrar no painel de catálogo deste projeto os 12 produtos de catalogo/produtos.txt. O painel roda com `node catalogo/server.mjs` (http://localhost:5310). Esse painel bloqueia navegador automatizado, então abra-o num navegador pelo BgDesk e cadastre pela tela, como um operador faria, sem chamar a API diretamente. No fim, confira que todos aparecem na lista.

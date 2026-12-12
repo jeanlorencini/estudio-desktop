@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo</title>
+<style>
+  :root { --tinta: #1d2430; --fundo: #f4f1ea; --acento: #b4532a; }
+  body { font: 15px/1.4 system-ui, sans-serif; color: var(--tinta); background: var(--fundo); margin: 0; padding: 24px; }
+  form { display: grid; gap: 10px; max-width: 420px; background: #fff; padding: 16px; border-radius: 10px; }
+  label { display: grid; gap: 4px; }
+  input, select, button { font: inherit; padding: 6px 8px; }
+  button { background: var(--acento); color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  #aviso { min-height: 1.4em; }
+  .erro { color: #a11; } .ok { color: #176c2e; }
+  table { margin-top: 20px; border-collapse: collapse; background: #fff; }
+  td, th { padding: 4px 10px; border-bottom: 1px solid #ddd; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Novo produto</h1>
+<form id="form">
+  <label>Nome <input name="nome" autocomplete="off"></label>
+  <label>Preço (R$) <input name="preco" inputmode="decimal" placeholder="0,00"></label>
+  <label>Categoria
+    <select name="categoria">
+      <option value="">Escolha…</option>
+      <option>Bebidas</option><option>Padaria</option><option>Limpeza</option><option>Hortifruti</option>
+    </select>
+  </label>
+  <label>Estoque <input name="estoque" inputmode="numeric"></label>
+  <label><span><input type="checkbox" name="destaque"> Destaque na vitrine</span></label>
+  <button>Cadastrar</button>
+  <p id="aviso" role="status"></p>
+</form>
+<table><thead><tr><th>Nome</th><th>Preço</th><th>Categoria</th><th>Estoque</th><th>Destaque</th></tr></thead><tbody id="lista"></tbody></table>
+<script>
+  const form = document.getElementById("form"), aviso = document.getElementById("aviso"), lista = document.getElementById("lista");
+  async function listar() {
+    const itens = await (await fetch("/api/produtos")).json();
+    lista.replaceChildren(...itens.map((p) => {
+      const tr = document.createElement("tr");
+      for (const v of [p.nome, p.preco.toFixed(2).replace(".", ","), p.categoria, p.estoque, p.destaque ? "sim" : ""]) {
+        const td = document.createElement("td"); td.textContent = v; tr.append(td);
+      }
+      return tr;
+    }));
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const preco = Number(String(f.get("preco")).trim().replace(/\./g, "").replace(",", "."));
+    const estoque = Number(String(f.get("estoque")).trim());
+    const r = await fetch("/api/produtos", { method: "POST", headers: { "content-type": "application/json", "x-origem": "formulario" },
+      body: JSON.stringify({ nome: f.get("nome"), preco, categoria: f.get("categoria"), estoque, destaque: f.get("destaque") === "on" }) });
+    const d = await r.json();
+    if (!r.ok) { aviso.className = "erro"; aviso.textContent = d.erro; return; }
+    aviso.className = "ok"; aviso.textContent = `Cadastrado (${d.total} no catálogo).`;
+    form.reset(); form.nome.focus(); listar();
+  });
+  listar();
+</script>
+</body>
+</html>

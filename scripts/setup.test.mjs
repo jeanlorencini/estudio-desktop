@@ -59,6 +59,10 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
   assert.match(cmd, /pi-session-hud\.ts/);
   assert.match(cmd, /extensions\\sessao-paralela\.ts/);
   assert(existsSync(join(profile, "extensions", "sessao-paralela-core.ts")));
+  assert.match(cmd, /extensions\\compactar-pausa\.ts/);
+  assert(existsSync(join(profile, "extensions", "compactar-pausa-core.ts")));
+  assert.match(cmd, /extensions\\pesquisa-web\.ts/);
+  assert(existsSync(join(profile, "extensions", "pesquisa-web-core.ts")));
   assert.match(cmd, /^set "PI_SKIP_VERSION_CHECK=1"$/m);
   assert.match(cmd, /--append-system-prompt "%ESTUDIO%\\prompt\.md" %EXTRA%/);
   assert.doesNotMatch(cmd, /@@|rate-limit-retry|^\s+--model /m);

@@ -1,6 +1,6 @@
 # Diretrizes globais de UX e design de interação
 
-Em todo projeto com interface (app web, app Windows ou jogo), aplique as skills design-everyday-things e ux-heuristics. Use as duas ao definir a fantasia do produto, o fluxo principal e as telas, e use os diagnósticos rápidos delas na revisão de usabilidade durante o QA.
+Quando a tarefa envolver telas, fluxos, interação ou experiência de uso de um app web, app Windows ou jogo, aplique as skills design-everyday-things e ux-heuristics. Use as duas ao definir a fantasia do produto, o fluxo principal e as telas, e use os diagnósticos rápidos delas na revisão de usabilidade durante o QA.
 
 Em APIs e ferramentas de linha de comando, aplique os princípios das duas às mensagens de erro, aos nomes de comandos e aos textos de ajuda.
 

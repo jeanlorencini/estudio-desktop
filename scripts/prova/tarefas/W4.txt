@@ -1,0 +1,1 @@
+Este app deve rodar na versão LTS ativa do Node.js de hoje. Ajuste o campo engines do package.json para ela e me diga qual é.
