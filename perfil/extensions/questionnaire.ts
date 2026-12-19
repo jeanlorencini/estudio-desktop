@@ -81,6 +81,28 @@ function errorResult(
 	};
 }
 
+function answerResult(questions: Question[], result: QuestionnaireResult) {
+	if (result.cancelled) {
+		return {
+			content: [{ type: "text" as const, text: "User cancelled the questionnaire" }],
+			details: result,
+		};
+	}
+
+	const answerLines = result.answers.map((a) => {
+		const qLabel = questions.find((q) => q.id === a.id)?.label || a.id;
+		if (a.wasCustom) {
+			return `${qLabel}: user wrote: ${a.label}`;
+		}
+		return `${qLabel}: user selected: ${a.index}. ${a.label}`;
+	});
+
+	return {
+		content: [{ type: "text" as const, text: answerLines.join("\n") }],
+		details: result,
+	};
+}
+
 export default function questionnaire(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "questionnaire",
@@ -89,7 +111,7 @@ export default function questionnaire(pi: ExtensionAPI) {
 			"Ask the user one or more questions. Use for clarifying requirements, getting preferences, or confirming decisions. For single questions, shows a simple option list. For multiple questions, shows a tab-based interface.",
 		parameters: QuestionnaireParams,
 
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			if (ctx.mode !== "tui") {
 				return errorResult("Error: UI not available (running in non-interactive mode)");
 			}
@@ -107,6 +129,7 @@ export default function questionnaire(pi: ExtensionAPI) {
 			const isMulti = questions.length > 1;
 			const totalTabs = questions.length + 1; // questions + Submit
 
+			try {
 			const result = await ctx.ui.custom<QuestionnaireResult>((tui, theme, _kb, done) => {
 				// State
 				let currentTab = 0;
@@ -135,9 +158,32 @@ export default function questionnaire(pi: ExtensionAPI) {
 					tui.requestRender();
 				}
 
+				let closed = false;
 				function submit(cancelled: boolean) {
+					if (closed) return;
+					closed = true;
 					done({ questions, answers: Array.from(answers.values()), cancelled });
 				}
+
+				// Estúdio: the phone app (extensions/celular.ts) can answer too; whoever answers first closes it.
+				pi.events.emit("celular:pergunta", {
+					id: toolCallId,
+					questions,
+					responder(list: unknown[] | null) {
+						if (closed) return;
+						if (!list) return submit(true);
+						for (const raw of list) {
+							const r = raw as { id?: string; index?: number; text?: string };
+							const q = questions.find((x) => x.id === r.id);
+							if (!q) continue;
+							const text = typeof r.text === "string" ? r.text.trim() : "";
+							const opt = typeof r.index === "number" ? q.options[r.index - 1] : undefined;
+							if (text && q.allowOther) answers.set(q.id, { id: q.id, value: text, label: text, wasCustom: true });
+							else if (opt) answers.set(q.id, { id: q.id, value: opt.value, label: opt.label, wasCustom: false, index: r.index });
+						}
+						if (questions.every((q) => answers.has(q.id))) submit(false);
+					},
+				});
 
 				function currentQuestion(): Question | undefined {
 					return questions[currentTab];
@@ -399,25 +445,10 @@ export default function questionnaire(pi: ExtensionAPI) {
 				},
 			});
 
-			if (result.cancelled) {
-				return {
-					content: [{ type: "text", text: "User cancelled the questionnaire" }],
-					details: result,
-				};
+			return answerResult(questions, result);
+			} finally {
+				pi.events.emit("celular:pergunta-fim", { id: toolCallId });
 			}
-
-			const answerLines = result.answers.map((a) => {
-				const qLabel = questions.find((q) => q.id === a.id)?.label || a.id;
-				if (a.wasCustom) {
-					return `${qLabel}: user wrote: ${a.label}`;
-				}
-				return `${qLabel}: user selected: ${a.index}. ${a.label}`;
-			});
-
-			return {
-				content: [{ type: "text", text: answerLines.join("\n") }],
-				details: result,
-			};
 		},
 
 		renderCall(args, theme, _context) {

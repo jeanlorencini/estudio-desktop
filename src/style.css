@@ -470,3 +470,34 @@ body.dragging, body.dragging * { cursor: col-resize !important; }
 }
 /* Janela estreita: o aviso fica com o essencial (o atalho continua na dica). */
 @media (max-width: 980px) { #attention kbd { display: none; } }
+
+/* ---------- celular (docs/CELULAR.md) ---------- */
+#celular-btn { flex: none; }
+@media (max-width: 900px) { #celular-btn { padding-inline: 6px; } #celular-btn span { display: none; } }
+#celular-dialog {
+  width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); margin: auto; padding: 0; overflow: auto;
+  border: 1px solid var(--surface1); border-radius: 12px; background: var(--base); color: var(--text);
+  color-scheme: dark; font: inherit; box-shadow: 0 18px 65px #09091288; user-select: text;
+}
+#celular-dialog::backdrop { background: rgb(10 10 18 / 72%); }
+#celular-dialog > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 4px 20px; }
+#celular-dialog h2 { margin: 0; font-size: 19px; font-weight: 630; letter-spacing: -.02em; }
+#celular-dialog h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--subtext0); text-transform: uppercase; letter-spacing: .06em; }
+#celular-dialog p { margin: 0; }
+.cel-corpo { display: flex; flex-direction: column; gap: 18px; padding: 8px 20px 20px; }
+.cel-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cel-linha > span, .cel-aparelhos li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cel-linha small, .cel-aparelhos small, .cel-vazio, .cel-nota { color: var(--subtext0); font-size: 12px; }
+.cel-passo { padding: 12px 14px; border: 1px solid var(--surface1); border-radius: 10px; background: var(--mantle); }
+.cel-passo p { margin-top: 4px; color: var(--subtext0); }
+.cel-passo.ok b { color: var(--green); }
+.cel-endereco { font-family: Consolas, ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.cel-acoes { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.cel-aviso { padding: 12px 14px; border: 1px solid var(--yellow); border-radius: 10px; color: var(--yellow); }
+.cel-erro { color: var(--red); }
+.cel-qr { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.cel-qr-img { width: 220px; height: 220px; padding: 8px; border-radius: 12px; background: #fff; }
+.cel-qr-img svg { display: block; width: 100%; height: 100%; }
+.cel-qr p { color: var(--subtext0); max-width: 320px; }
+.cel-aparelhos { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cel-aparelhos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; background: var(--mantle); }

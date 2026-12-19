@@ -8,6 +8,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { createProjectTerminal } from "./project-terminal.js";
 import { acceptPlan, createTrailView } from "./trail.js";
 import { createAddons, recordAddonAck, recordAddonCatalog, addonFeedback } from "./addons.js";
+import { initCelular } from "./celular-pc.js";
 
 // ------------------------------------------------------------------ terminal
 // Mesmo visual do Windows Terminal do usuário: Hack Nerd Font Mono 12 pt (16 px),
@@ -598,6 +599,7 @@ function busyReasons(tab) {
   if (tab.draft) r.push("há texto digitado e não enviado");
   else if (tab.addonKeep) r.push("pode haver um rascunho no Pi");
   if (tab.snap.extra?.length) r.push(`um processo do projeto está rodando (${tab.snap.extra.join(", ")})`);
+  if (celularOlhando.has(tab.id)) r.push("a conversa está aberta no celular");
   return r;
 }
 
@@ -870,7 +872,72 @@ function renderAll() {
   renderTabs();
   renderOverlay();
   renderPanel();
+  celular.agendar();
 }
+
+// ---- celular (docs/CELULAR.md)
+let celularOlhando = new Set(); // conversas abertas em algum celular: não são soltas
+function celularRetrato() {
+  return projects.map((p) => ({
+    id: p.id,
+    pasta: p.folder,
+    nome: baseName(p.folder),
+    conversas: chatsOf(p).map((t) => {
+      const [sinal, detalhe] = tabSignal(t);
+      return {
+        tab: t.id,
+        sessionId: t.sessionId,
+        titulo: chatName(t),
+        sinal,
+        detalhe,
+        vivo: t.running && !t.exited,
+        noPc: t === active,
+      };
+    }),
+  }));
+}
+function celularProjeto(pasta) {
+  let p = projects.find((x) => sameFolder(x.folder, pasta));
+  if (!p) {
+    p = makeProject(pasta);
+    projects.push(p);
+  }
+  return p;
+}
+// Os pedidos do celular usam as mesmas funções da interface; devolvem a conversa aberta.
+function celularAcao({ tipo, pasta, sessionId, tab }) {
+  if (tipo === "projeto") {
+    openProject(pasta);
+    return active?.id ?? null;
+  }
+  const p = celularProjeto(pasta);
+  if (tipo === "nova") {
+    const t = makeTab(p, crypto.randomUUID());
+    tabs.push(t);
+    activate(t);
+    startSession(t);
+    return t.id;
+  }
+  if (tipo === "conversa" && sessionId) {
+    openChat(p, sessionId);
+    return active?.id ?? null;
+  }
+  if (tipo === "retomar") {
+    const t = tabs.find((x) => x.id === tab);
+    if (!t) return null;
+    if (t.exited && !t.missing) retrySession(t);
+    activate(t);
+    return t.id;
+  }
+  return null;
+}
+const celular = initCelular({
+  retrato: celularRetrato,
+  acao: celularAcao,
+  olhando: (ids) => {
+    celularOlhando = ids;
+  },
+});
 
 // Uma entrada por projeto, com o chat que estava à vista nele (os de fundo ficam no seletor).
 function saveTabs() {

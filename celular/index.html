@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#11111b" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Estúdio</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icone-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Início: projetos e conversas abertos no PC, e os recentes -->
+      <section id="tela-inicio" class="tela">
+        <header class="barra">
+          <h1>Estúdio</h1>
+          <span id="conexao" class="conexao" role="status" aria-live="polite"><i></i><span>Conectando…</span></span>
+          <button id="instalar" class="botao-barra" hidden>Instalar app</button>
+        </header>
+        <main class="rolagem" id="inicio-corpo"></main>
+      </section>
+
+      <!-- Conversa -->
+      <section id="tela-conversa" class="tela" hidden>
+        <header class="barra">
+          <button id="voltar" class="icone" aria-label="Voltar às conversas">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <div class="titulo-conversa">
+            <b id="conversa-titulo"></b>
+            <small id="conversa-sub"></small>
+          </div>
+        </header>
+        <main class="rolagem" id="mensagens" aria-live="polite" aria-relevant="additions"></main>
+        <button id="descer" class="descer" hidden>Novas mensagens ↓</button>
+        <div id="faixa" class="faixa" hidden></div>
+        <form id="compor" class="compor">
+          <div class="campo">
+            <textarea id="texto" rows="1" placeholder="Mensagem" aria-label="Mensagem" enterkeyhint="send"></textarea>
+            <button id="falar" type="button" class="falar" hidden aria-label="Falar" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
+            </button>
+          </div>
+          <button id="parar" type="button" class="parar" hidden aria-label="Parar o agente">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+          </button>
+          <button id="enviar" type="submit" class="enviar" aria-label="Enviar" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          </button>
+        </form>
+      </section>
+
+      <!-- Folha: abrir um projeto (recente ou aberto) -->
+      <div id="folha" class="folha" hidden>
+        <div class="folha-fundo" data-fechar></div>
+        <div class="folha-corpo" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+          <div class="folha-alca" aria-hidden="true"></div>
+          <h2 id="folha-titulo"></h2>
+          <div id="folha-itens"></div>
+        </div>
+      </div>
+
+      <!-- Avisos de tela cheia: parear, revogado, PC fora do ar -->
+      <section id="tela-aviso" class="tela aviso" hidden>
+        <img src="/icone-192.png" alt="" width="72" height="72" />
+        <h1 id="aviso-titulo"></h1>
+        <p id="aviso-texto"></p>
+        <button id="aviso-botao" class="primario" hidden></button>
+      </section>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -35,6 +35,25 @@ pub struct Config {
     pub tabs: Vec<TabCfg>,
     pub active_tab: usize,
     pub recent: Vec<Recent>,
+    pub celular: CelularCfg,
+}
+
+/// Acesso pelo celular (docs/CELULAR.md). Do token de cada aparelho só fica o sha256.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CelularCfg {
+    pub ligado: bool,
+    pub aparelhos: Vec<Aparelho>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Aparelho {
+    pub id: String,
+    pub nome: String,
+    pub resumo: String,
+    pub criado_ms: u64,
+    pub visto_ms: u64,
 }
 
 impl Default for Config {
@@ -46,6 +65,7 @@ impl Default for Config {
             tabs: Vec::new(),
             active_tab: 0,
             recent: Vec::new(),
+            celular: CelularCfg::default(),
         }
     }
 }

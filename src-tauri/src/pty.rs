@@ -283,6 +283,7 @@ pub fn spawn(
     bgdesk_session: &str,
     preload: &Path,
     addon_store: &Path,
+    celular: Option<(String, String)>,
     mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
     mut on_report: impl FnMut(Report) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
@@ -306,6 +307,17 @@ pub fn spawn(
     // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
     cmd.env("ESTUDIO_BGDESK_SESSION", bgdesk_session);
+    // Hub do celular: a extensão celular.ts liga esta conversa ao app (docs/CELULAR.md). Nunca um valor herdado.
+    match celular {
+        Some((url, token)) => {
+            cmd.env("ESTUDIO_CELULAR_URL", url);
+            cmd.env("ESTUDIO_CELULAR_TOKEN", token);
+        }
+        None => {
+            cmd.env_remove("ESTUDIO_CELULAR_URL");
+            cmd.env_remove("ESTUDIO_CELULAR_TOKEN");
+        }
+    }
     cmd.env("PI_HYPERLINKS", "1");
     cmd.env("COLORTERM", "truecolor");
     // O pi informa o estado (working, blocked, done...) e a sessão em uso: ajustes documentados

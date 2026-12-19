@@ -3,6 +3,7 @@
 mod addons;
 mod bgdesk;
 mod catalog;
+mod celular;
 mod config;
 mod fontes;
 mod panel_native;
@@ -66,6 +67,8 @@ struct AppState {
     /// A interface recebeu o pedido de fechar (senão o Rust pergunta sozinho).
     close_ack: AtomicBool,
     opening_viewer: AtomicBool,
+    /// Hub do celular (docs/CELULAR.md); None se nenhuma porta local estiver livre.
+    celular: Option<Arc<celular::Hub>>,
 }
 
 /// Segunda barreira (a primeira é o ACL do app): só a interface local chama os comandos.
@@ -607,6 +610,7 @@ fn pty_start(
     let session = session.filter(|s| pty::valid_session_id(s));
     let new_id = session.as_deref().is_some_and(|id| recentes::session_file(&folder, id).is_none());
     let bgdesk_session = bgdesk::new_session_tag()?;
+    let celular = state.celular.as_ref().map(|h| (h.url_agente(), h.registrar_aba(&tab, generation)));
     let session = pty::spawn(
         generation,
         &folder,
@@ -618,6 +622,7 @@ fn pty_start(
         &bgdesk_session,
         &preload,
         &store,
+        celular,
         move |bytes| {
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
@@ -702,9 +707,122 @@ fn pty_close(webview: Webview, app: AppHandle, tab: String) -> Result<(), String
     ensure_ui(&webview)?;
     let state = app.state::<AppState>();
     state.fontes.remove_root(&tab);
+    if let Some(h) = &state.celular {
+        h.fechar_aba(&tab);
+    }
     if let Some(old) = state.ptys.lock().unwrap().remove(&tab) {
         end_session(old);
     }
+    Ok(())
+}
+
+// ---- celular (docs/CELULAR.md)
+
+fn hub(state: &AppState) -> Result<&Arc<celular::Hub>, String> {
+    state.celular.as_ref().ok_or_else(|| "Não consegui abrir uma porta local para o celular.".to_string())
+}
+
+/// Retrato dos projetos e conversas para o celular (a interface manda a cada mudança).
+#[tauri::command]
+fn celular_abas(webview: Webview, state: State<AppState>, abas: serde_json::Value) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    hub(&state)?.atualizar_abas(abas);
+    Ok(())
+}
+
+/// A interface abriu o que o celular pediu: devolve a conversa para o celular ir direto a ela.
+#[tauri::command]
+fn celular_aberta(webview: Webview, state: State<AppState>, pedido: String, tab: Option<String>, erro: Option<String>) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    hub(&state)?.conversa_aberta(&pedido, tab.as_deref(), erro.as_deref());
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CelularStatus {
+    ligado: bool,
+    porta: u16,
+    tailscale_instalado: bool,
+    tailscale_conectado: bool,
+    endereco: Option<String>,
+    aparelhos: Vec<serde_json::Value>,
+}
+
+fn celular_status_de(state: &AppState) -> Result<CelularStatus, String> {
+    let h = hub(state)?;
+    let ts = celular::tailscale_estado();
+    let cfg = state.config.lock().unwrap().data.celular.clone();
+    Ok(CelularStatus {
+        ligado: cfg.ligado,
+        porta: h.porta,
+        tailscale_instalado: ts.instalado,
+        tailscale_conectado: ts.conectado,
+        endereco: ts.nome.map(|n| format!("https://{n}")),
+        aparelhos: cfg
+            .aparelhos
+            .iter()
+            .map(|a| serde_json::json!({ "id": a.id, "nome": a.nome, "criadoMs": a.criado_ms, "vistoMs": a.visto_ms }))
+            .collect(),
+    })
+}
+
+#[tauri::command(async)]
+fn celular_status(webview: Webview, state: State<'_, AppState>) -> Result<CelularStatus, String> {
+    ensure_ui(&webview)?;
+    celular_status_de(&state)
+}
+
+/// Liga ou desliga o acesso. Ligar aponta o Tailscale Serve para o hub; o erro dele (com o link para
+/// ativar o HTTPS na tailnet, quando falta) volta para a interface, mas o acesso local continua ligado.
+#[tauri::command(async)]
+fn celular_ligar(webview: Webview, state: State<'_, AppState>, ligar: bool) -> Result<serde_json::Value, String> {
+    ensure_ui(&webview)?;
+    let h = hub(&state)?.clone();
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.data.celular.ligado = ligar;
+        cfg.save();
+    }
+    if !ligar {
+        h.cancelar_pareamento();
+        h.desconectar(None, "desligado");
+    }
+    let ts = celular::tailscale_estado();
+    let aviso = if ts.conectado { celular::tailscale_servir(h.porta, ligar).err() } else { None };
+    Ok(serde_json::json!({ "status": celular_status_de(&state)?, "aviso": aviso }))
+}
+
+/// QR de pareamento: endereço do Tailscale (ou o local, para testar no próprio PC) com um código de uso único.
+#[tauri::command(async)]
+fn celular_parear(webview: Webview, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    ensure_ui(&webview)?;
+    let h = hub(&state)?;
+    if !state.config.lock().unwrap().data.celular.ligado {
+        return Err("Ligue o acesso pelo celular primeiro.".into());
+    }
+    let base = celular::tailscale_estado().nome.map(|n| format!("https://{n}")).unwrap_or_else(|| format!("http://127.0.0.1:{}", h.porta));
+    let url = format!("{base}/#parear={}", h.novo_pareamento());
+    let svg = qrcode::QrCode::with_error_correction_level(url.as_bytes(), qrcode::EcLevel::M)
+        .map_err(|e| e.to_string())?
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(220, 220)
+        .quiet_zone(true)
+        .dark_color(qrcode::render::svg::Color("#11111b"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    Ok(serde_json::json!({ "url": url, "svg": svg, "local": !base.starts_with("https://") }))
+}
+
+#[tauri::command]
+fn celular_revogar(webview: Webview, state: State<AppState>, id: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.data.celular.aparelhos.retain(|a| a.id != id);
+        cfg.save();
+    }
+    hub(&state)?.desconectar(Some(&id), "revogado");
     Ok(())
 }
 
@@ -982,6 +1100,12 @@ pub fn run() {
             pty_write,
             pty_resize,
             pty_close,
+            celular_abas,
+            celular_aberta,
+            celular_status,
+            celular_ligar,
+            celular_parear,
+            celular_revogar,
             project_shell::shell_start,
             project_shell::shell_write,
             project_shell::shell_resize,
@@ -1009,6 +1133,7 @@ pub fn run() {
             let store = ConfigStore::load(config_dir);
             let playwright_config = store.dir().and_then(|d| write_playwright_config(&d));
             let webview_dir = profile.map(|p| p.join("WebView2"));
+            let hub = celular::Hub::iniciar(app.handle().clone());
             app.manage(AppState {
                 config: Mutex::new(store),
                 addons,
@@ -1024,7 +1149,18 @@ pub fn run() {
                 closing: AtomicBool::new(false),
                 close_ack: AtomicBool::new(false),
                 opening_viewer: AtomicBool::new(false),
+                celular: hub.clone(),
             });
+            // O Tailscale Serve aponta para a porta do hub; se ela mudou (outra estava ocupada), aponta de novo.
+            if let Some(h) = hub.filter(|h| h.porta != celular::PORTA_PREFERIDA) {
+                if app.state::<AppState>().config.lock().unwrap().data.celular.ligado {
+                    std::thread::spawn(move || {
+                        if celular::tailscale_estado().conectado {
+                            let _ = celular::tailscale_servir(h.porta, true);
+                        }
+                    });
+                }
+            }
 
             // Cabe no monitor (telas pequenas): no máximo 92% da área útil, centralizada.
             let (mut w, mut h) = (1440.0_f64, 900.0_f64);

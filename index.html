@@ -36,6 +36,10 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h4m4 0h4M2 11h7m4 0h1" /><circle cx="8" cy="5" r="2" /><circle cx="11" cy="11" r="2" /></svg>
         <span>Complementos</span>
       </button>
+      <button id="celular-btn" type="button" class="bar-btn" aria-haspopup="dialog" aria-controls="celular-dialog" aria-expanded="false" title="Continuar as conversas pelo celular">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.6" /><path d="M7 12.2h2" /></svg>
+        <span>Celular</span>
+      </button>
       <button id="panel-btn" class="bar-btn" aria-pressed="true" aria-controls="panel" title="Mostrar ou recolher as ferramentas (Ctrl+Shift+B). Com o painel aberto, F6 alterna o foco.">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M10 2.5v11" /></svg>
         <span>Ferramentas</span><kbd>Ctrl+Shift+B</kbd>
@@ -223,6 +227,10 @@
     </svg>
 
     <dialog id="addons-dialog" aria-labelledby="addons-title" aria-describedby="addons-target"></dialog>
+    <dialog id="celular-dialog" aria-labelledby="celular-title">
+      <header><h2 id="celular-title">Celular</h2><button class="bar-btn icon-btn" data-acao="fechar" aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button></header>
+      <div class="cel-corpo"></div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
