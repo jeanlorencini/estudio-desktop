@@ -141,7 +141,9 @@ async fn dispatch(webview: Webview, app: AppHandle, action: &'static str, reques
     // Preview não recebe pasta; o PATH não ganha acesso a uma aba por esse caminho também.
     let mut projects: Vec<_> = app.state::<AppState>().config.lock().map_err(|_| STORE)?
         .data.tabs.iter().map(|t| PathBuf::from(&t.folder)).collect();
-    if let Some(folder) = request["folder"].as_str() { projects.push(PathBuf::from(folder)); }
+    for field in ["folder", "path"] {
+        if let Some(dir) = request[field].as_str() { projects.push(PathBuf::from(dir)); }
+    }
     tauri::async_runtime::spawn_blocking(move || run(&resources, &store, &projects, action, request))
         .await.map_err(|_| IO_ERROR)?
 }
@@ -159,6 +161,16 @@ pub(super) async fn addons_choose(webview: Webview, app: AppHandle, folder: Stri
 #[tauri::command]
 pub(super) async fn addons_root(webview: Webview, app: AppHandle, folder: String, path: String) -> Result<Value, String> {
     dispatch(webview, app, "root", json!({"folder": folder, "path": path})).await
+}
+
+/// Pastas deste projeto. Sem `op`, só lê; `op`: add | remove | everywhere.
+#[tauri::command]
+pub(super) async fn addons_folders(webview: Webview, app: AppHandle, folder: String, op: Option<String>, path: Option<String>, everywhere: Option<bool>) -> Result<Value, String> {
+    let mut request = json!({"folder": folder});
+    if let Some(op) = op { request["op"] = Value::from(op); }
+    if let Some(path) = path { request["path"] = Value::from(path); }
+    if let Some(everywhere) = everywhere { request["everywhere"] = Value::from(everywhere); }
+    dispatch(webview, app, "folders", request).await
 }
 
 #[tauri::command]
@@ -182,7 +194,7 @@ mod tests {
         let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
         let acl = context.runtime_authority_mut();
         let remote = Origin::Remote { url: "http://127.0.0.1:9999/".parse().unwrap() };
-        for command in ["addons_catalog", "addons_choose", "addons_root", "addons_github_preview", "addons_github_install", "addons_add"] {
+        for command in ["addons_catalog", "addons_choose", "addons_root", "addons_folders", "addons_github_preview", "addons_github_install", "addons_add"] {
             assert!(acl.resolve_access(command, "main", crate::UI, &Origin::Local).is_some(), "{command}");
             for (view, origin) in [(crate::PANEL, &Origin::Local), (crate::PANEL, &remote), (crate::UI, &remote)] {
                 assert!(acl.resolve_access(command, "main", view, origin).is_none(), "{command}: {view}");

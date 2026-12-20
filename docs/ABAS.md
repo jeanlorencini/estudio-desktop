@@ -1,6 +1,6 @@
 # Abas de projeto e conversa retomada
 
-Análise da tarefa [TAREFA-ABAS.md](../TAREFA-ABAS.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Abas de projeto".
+Análise da tarefa [TAREFA-ABAS.md](historico/TAREFA-ABAS.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Abas de projeto".
 
 **Situação:** implementado e testado (versão 0.3.0). As respostas do Jean estão na seção 6 (1a, 2a, 3a, 4a) e nas decisões de produto 9 a 12 do DECISOES.md. Os testes e a RAM estão no [RELATORIO.md](../RELATORIO.md). A seção 7 diz o que mudou em relação a este plano por causa dos testes.
 

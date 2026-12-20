@@ -22,10 +22,10 @@ rem Sem --model fixo: o Pi pode retomar a escolha da conversa ou abrir sem login
   -e "%ESTUDIO%\extensions\design-context.ts" -e "%ESTUDIO%\extensions\plan.ts" ^
   -e "%ESTUDIO%\extensions\subagent\index.ts" -e "%ESTUDIO%\extensions\questionnaire.ts" ^
   -e "%ESTUDIO%\extensions\session-images.ts" -e "%ESTUDIO%\extensions\fatos.ts" -e "%ESTUDIO%\extensions\sessao-paralela.ts" ^
-  -e "%ESTUDIO%\extensions\compactar-pausa.ts" ^
+  -e "%ESTUDIO%\extensions\compactar-pausa.ts" -e "%ESTUDIO%\extensions\memoria.ts" ^
   -e "%ESTUDIO%\extensions\pesquisa-web.ts" -e "%ESTUDIO%\extensions\celular.ts" ^
   -e "%ESTUDIO%\runtime\node_modules\@tmustier\pi-session-hud\pi-session-hud.ts" ^
-  --no-prompt-templates --append-system-prompt "%ESTUDIO%\prompt.md" %EXTRA% ^
+  --no-prompt-templates --prompt-template "%ESTUDIO%\prompts" --append-system-prompt "%ESTUDIO%\prompt.md" %EXTRA% ^
   %*
 exit /b %errorlevel%
 

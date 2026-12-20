@@ -25,7 +25,7 @@ export const AGENT_REACH_WHEEL = {
   url: "https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.2/agent_reach-1.6.2-py3-none-any.whl",
   sha256: "09f4c416fafddd2d7a8c87c711002c258d5fe7e98c68d6f0f83fb1e0bf9f83d6",
 };
-const versionedTrees = ["skills", "extensions", join("agent", "agents")];
+const versionedTrees = ["skills", "extensions", "prompts", join("agent", "agents")];
 const help = `Uso: npm.cmd run setup
 
 Prepara o perfil do Estúdio para o usuário atual do Windows. Não substitui

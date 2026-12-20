@@ -61,6 +61,11 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
   assert(existsSync(join(profile, "extensions", "sessao-paralela-core.ts")));
   assert.match(cmd, /extensions\\compactar-pausa\.ts/);
   assert(existsSync(join(profile, "extensions", "compactar-pausa-core.ts")));
+  assert.match(cmd, /--no-prompt-templates --prompt-template "%ESTUDIO%\\prompts"/);
+  assert.deepEqual(readdirSync(join(profile, "prompts")).sort(), ["elegante.md", "entrevista.md", "passagem.md", "prove.md", "revisar.md"]);
+  assert.match(cmd, /extensions\\memoria\.ts/);
+  assert(existsSync(join(profile, "extensions", "memoria-core.ts")));
+  assert(!existsSync(join(profile, "memoria.json"))); // a memória é pessoal: o setup não a configura
   assert.match(cmd, /extensions\\pesquisa-web\.ts/);
   assert(existsSync(join(profile, "extensions", "pesquisa-web-core.ts")));
   assert.match(cmd, /extensions\\celular\.ts/);

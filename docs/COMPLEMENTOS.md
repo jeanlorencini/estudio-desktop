@@ -27,6 +27,15 @@ A biblioteca é compartilhada; a chave é **só do projeto indicado no topo**. N
 
 O escopo é o carregamento de skills e o acesso via MCP nas conversas Pi 1.8.0 abertas pelo **Estúdio Desktop**. Não é uma sandbox do Windows: não muda permissões do disco, não impede o uso independente de um executável, não gerencia extensões arbitrárias e não modifica o terminal manual ou outros clientes de IA.
 
+## Pastas deste projeto
+
+No topo do painel, **Pastas deste projeto** diz onde o agente pode abrir subagentes: só a pasta do projeto (padrão), pastas extras que você inclui, ou **Computador todo**. A lista é de cada projeto e vale já para o próximo subagente, sem recarregar.
+
+- Um subagente numa pasta extra usa os complementos **deste** projeto. Os complementos locais do projeto (que dependem de o Pi confiar na pasta) ficam de fora nas pastas extras.
+- Quando o agente pede um subagente fora da lista, a recusa explica o motivo e ele chama `add_project_folder`, que pergunta na tela. Com o sim, a pasta entra na lista na hora. Um não vale até o fim da conversa.
+- O agente fica sabendo da lista por uma linha oculta quando ela não é o padrão ou muda.
+- **Não é uma trava.** Pelo terminal e pelas ferramentas de arquivo o agente continua alcançando o disco todo.
+
 ## Adicionar do GitHub
 
 1. Em **Adicionar**, cole a URL HTTPS de um **repositório público** ou de uma **subpasta** (`/tree/ref/pasta`) e clique em **Ver prévia**. Nenhum script é executado. A prévia fixa o commit e mostra os itens compatíveis, sua origem e os requisitos conhecidos.

@@ -73,3 +73,7 @@ Select only areas affected by the change:
 - status codes, output and error formats, and exit codes for APIs and command-line tools
 
 Report issues by severity, reproduction, user impact and owner. Distinguish compilation, simulation, interaction, screenshots, listening, device checks and user feedback. A build or one screenshot is not a full test; automated metrics do not prove usability, sound quality or retention.
+
+## Gotchas
+
+- Git Bash's `/tmp` is not `/tmp` for the other tools: a file bash wrote to `/tmp/x.png` is not found by read, and Playwright only writes under the project or `.playwright-mcp`. Save screenshots and scratch files inside the project, or pass `cygpath -m` paths to read, and delete them before the turn ends.

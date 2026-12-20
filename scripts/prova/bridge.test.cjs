@@ -88,7 +88,7 @@ test('reescreve somente os recursos geridos e preserva opções, seus valores, p
   assert.ok(!invocation(['--skill', alias, '--skill', pathToFileURL(base).href], base).args.includes('--skill'));
 });
 
-async function hooks(t, trusted = true) {
+async function hooks(t, trusted = true, outside) {
   const f = fixture(t), handlers = new Map(), notices = [], registrations = [];
   const s = (id, file, projectLocal) => ({ id, name: id, file: f.put(file, 'fixture'), projectLocal });
   const one = s('one', path.join(f.home, 'skill', 'SKILL.md'), false), local = s('local', path.join(f.folder, 'skill', 'SKILL.md'), true);
@@ -111,7 +111,7 @@ async function hooks(t, trusted = true) {
   const entry = (name, config, extra) => ({ name, source, scope: 'global', config, ...extra });
   const host = { getAgentDir: () => f.agent,
     loadMcpConfig(opts) {
-      assert.equal(opts.agentDir, f.agent); assert.equal(opts.cwd, f.folder); assert.equal(opts.projectTrusted, trusted);
+      assert.equal(opts.agentDir, f.agent); assert.equal(opts.cwd, f.folder); assert.equal(opts.projectTrusted, trusted && !extra);
       const native = [entry('inherited', { enabled: false, url: 'https://example.invalid', auth: secret }, trusted ? { override } : {}),
         entry('base', { command: 'ok' }), entry('not-selected', { command: 'never' }), entry('off', { command: 'never' })];
       return { servers: native, errors: ['SENSITIVE-FIXTURE'], autoEnableCodemode: false };
@@ -121,7 +121,9 @@ async function hooks(t, trusted = true) {
   const { bindBridge } = await import(pathToFileURL(bridge));
   const before = process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED;
   t.after(() => { if (before === undefined) delete process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED; else process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = before; });
-  bindBridge(pi, { storeDir: f.storeDir, folder: f.folder, mcp: true }, policy, host);
+  const extra = outside && f.dir(outside);
+  bindBridge(pi, { storeDir: f.storeDir, folder: f.folder, outside: extra, mcp: true }, policy, host);
+  if (extra) ctx.cwd = extra;
   async function fire(type, event = {}, c = ctx) {
     for (const fn of handlers.get(type) || []) { const r = await fn({ type, ...event }, c); if (r != null) return r; }
   }
@@ -130,7 +132,7 @@ async function hooks(t, trusted = true) {
   for (const name of ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) nativeApi.registerTool({ name });
   nativeApi.registerTool({ name: 'mcp__base__one', namespace: { name: 'mcp__base', aliases: ['base'] } });
   const tool = (toolName, input = {}, parentToolCallId) => fire('tool_call', { toolName, input, parentToolCallId });
-  return { ...f, one, local, long, ctx, notices, pi, nativeApi, mcp, secret, fire, tool, loaded, set: v => { overrides = v; },
+  return { ...f, extra, one, local, long, ctx, notices, pi, nativeApi, mcp, secret, fire, tool, loaded, set: v => { overrides = v; },
     counts: () => ({ scans, choiceReads, managerUses }) };
 }
 
@@ -187,6 +189,77 @@ test('não carregado sem confiança e em cwd alheio; uma substituição de sess�
   assert.deepEqual(await h.fire('resources_discover', { cwd: h.ctx.cwd }), { skillPaths: [] });
   assert.equal((await h.tool('mcp__base__one')).block, true); await h.fire('session_start');
   assert.deepEqual(h.mcp.loadConfig(h.ctx).servers, []); assert.deepEqual(h.nativeApi.getMcpServers(), []); assert.deepEqual(h.counts(), before);
+});
+
+test('pastas do projeto: o preload libera uma pasta extra ou o computador todo e, fora delas, explica o que fazer', t => {
+  const f = fixture(t), pkg = f.dir('node_modules', '@earendil-works', 'pi-coding-agent');
+  const entry = f.put(path.join(pkg, 'dist', 'cli.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+  f.put(path.join(pkg, 'package.json'), { name: '@earendil-works/pi-coding-agent', version: '1.8.0', bin: { pi: 'dist/cli.js' } });
+  const run = cwd => spawnSync(process.execPath, [entry, '--mode', 'json', '-p', 'x'], { cwd, env: { ...f.env, NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` }, encoding: 'utf8' });
+  const policy = require(path.join(root, 'policy.cjs'));
+  const extra = f.dir('Projeto A-missao'), deep = f.dir('Projeto A-missao', 'sub'), other = f.dir('Outro');
+  const refused = run(extra);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /fora das pastas deste projeto/); assert.match(refused.stderr, /add_project_folder/);
+  assert.ok(refused.stderr.includes(extra));
+  const after = policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'add', path: extra });
+  assert.deepEqual(after.extra, [extra]); assert.equal(after.everywhere, false);
+  for (const cwd of [extra, deep]) { const r = run(cwd); assert.equal(r.status, 0, r.stderr); assert.ok(JSON.parse(r.stdout).includes(bridge)); }
+  assert.equal(run(other).status, 2);
+  // Os erros que o painel mostra: pasta do próprio projeto, raiz de disco e pasta inexistente.
+  assert.throws(() => policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'add', path: f.child }), /já faz parte/);
+  assert.throws(() => policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'add', path: path.parse(f.tmp).root }), /Computador todo/);
+  assert.throws(() => policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'add', path: path.join(f.tmp, 'nada') }), /não existe/);
+  policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'everywhere', everywhere: true });
+  assert.equal(run(other).status, 0);
+  policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'everywhere', everywhere: false });
+  const removed = policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'remove', path: extra });
+  assert.deepEqual(removed, { folder: f.folder, extra: [], everywhere: false });
+  assert.equal(run(extra).status, 2);
+  // A lista é de um projeto só.
+  const b = f.dir('Projeto B');
+  policy.setFolders({ storeDir: f.storeDir, folder: b, op: 'everywhere', everywhere: true });
+  assert.equal(run(other).status, 2);
+});
+
+test('subagente numa pasta extra usa a seleção do projeto da aba, mas não os complementos locais, que dependem da confiança na pasta', async t => {
+  const h = await hooks(t, true, 'Projeto A-missao');
+  assert.deepEqual(await h.fire('resources_discover', { cwd: h.extra }), { skillPaths: [h.one.file] });
+  assert.deepEqual(h.loaded.servers.map(e => e.name), ['base']);
+  assert.equal(await h.tool('mcp__base__one'), undefined);
+  h.ctx.cwd = h.dir('Vizinho');
+  assert.equal((await h.tool('mcp__base__one')).block, true);
+});
+
+test('pastas do projeto: a linha oculta só aparece quando a lista não é o padrão ou muda, e a ferramenta pergunta antes de incluir', async t => {
+  const f = fixture(t), handlers = new Map(), tools = new Map(), asked = [];
+  const pi = { on: (e, fn) => handlers.set(e, [...(handlers.get(e) || []), fn]), registerTool: d => tools.set(d.name, d) };
+  const policy = require(path.join(root, 'policy.cjs'));
+  const { bindFolders } = await import(pathToFileURL(bridge));
+  bindFolders(pi, { storeDir: f.storeDir, folder: f.folder }, policy);
+  const fire = async (type, event = {}) => { for (const fn of handlers.get(type) || []) { const r = await fn({ type, ...event }, {}); if (r != null) return r; } };
+  const turn = () => fire('before_agent_start', { messageType: 'user' });
+  let answer = false;
+  const ctx = { cwd: f.folder, hasUI: true, ui: { confirm: async (title, body) => { asked.push(body); return answer; } } };
+  const call = p => tools.get('add_project_folder').execute('id', { path: p }, undefined, undefined, ctx).then(r => r.content[0].text);
+  await fire('session_start');
+  assert.equal(await turn(), undefined); assert.equal(await turn(), undefined);
+  const extra = f.dir('Projeto A-missao');
+  assert.match(await call(f.child), /already in this project/); assert.equal(asked.length, 0);
+  assert.match(await call(extra), /declined/); assert.equal(asked.length, 1); assert.ok(asked[0].includes(extra));
+  assert.match(await call(extra), /already declined/); assert.equal(asked.length, 1);
+  await fire('session_start'); answer = true;
+  assert.match(await call(extra), /Included/);
+  assert.deepEqual(policy.folders({ storeDir: f.storeDir, folder: f.folder }).extra, [extra]);
+  assert.equal(await turn(), undefined, 'o resultado da ferramenta já contou ao agente');
+  await fire('session_compact');
+  const told = await turn();
+  assert.equal(told.message.display, false); assert.ok(told.message.content.includes(extra)); assert.match(told.message.content, /add_project_folder/);
+  assert.equal(await turn(), undefined);
+  policy.setFolders({ storeDir: f.storeDir, folder: f.folder, op: 'everywhere', everywhere: true });
+  assert.match((await turn()).message.content, /whole computer/);
+  assert.match(await call(f.dir('Outro')), /already in this project/);
+  assert.match(await tools.get('add_project_folder').execute('id', { path: extra }, undefined, undefined, { ...ctx, hasUI: false }).then(r => r.content[0].text), /No screen/);
 });
 
 function installedPi() {

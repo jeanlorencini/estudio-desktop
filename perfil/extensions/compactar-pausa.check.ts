@@ -1,6 +1,6 @@
 // Rode: node C:\Users\voce\.pi-estudio\extensions\compactar-pausa.check.ts
 import assert from "node:assert/strict";
-import { lastAssistantAt, MIN_TOKENS, PAUSE_MS, shouldCompactAfterPause } from "./compactar-pausa-core.ts";
+import { FOCUS_MAX_CHARS, focusInstructions, lastAssistantAt, MIN_TOKENS, PAUSE_MS, shouldCompactAfterPause } from "./compactar-pausa-core.ts";
 import { wire } from "./compactar-pausa.ts";
 
 const now = Date.parse("2026-12-11T15:00:00.000Z");
@@ -33,12 +33,15 @@ function fakePi() {
 }
 function fakeCtx(entries: any[], tokens: number | null, fail = false) {
 	const log: string[] = [];
+	const instructions: unknown[] = [];
 	return {
 		log,
+		instructions,
 		sessionManager: { getBranch: () => entries },
 		getContextUsage: () => (tokens === null ? undefined : { tokens }),
 		compact: (o: any) => {
 			log.push("compact");
+			instructions.push(o.customInstructions);
 			setTimeout(() => (fail ? o.onError(new Error("x")) : o.onComplete({})), 5);
 		},
 		ui: { notify: (msg: string) => log.push(`notify:${msg}`) },
@@ -70,4 +73,21 @@ for (const [ev, c] of [
 	await input(ev, c);
 	assert.deepEqual((c as any).log, [], JSON.stringify(ev));
 }
+// Foco do resumo: a mensagem que está chegando entra nas instruções; vazio ou só um comando, não.
+assert.equal(focusInstructions(""), undefined);
+assert.equal(focusInstructions("   "), undefined);
+assert.equal(focusInstructions("/compact"), undefined);
+assert.equal(focusInstructions(undefined), undefined);
+assert.match(focusInstructions("agora corrija o aviso em bar.ts")!, /<next_user_message>\nagora corrija o aviso em bar\.ts\n<\/next_user_message>/);
+assert.match(focusInstructions("/prove a tela de login")!, /\/prove a tela de login/);
+const long = focusInstructions("x".repeat(FOCUS_MAX_CHARS + 500))!;
+assert.ok(long.includes("x".repeat(FOCUS_MAX_CHARS) + "…") && !long.includes("x".repeat(FOCUS_MAX_CHARS + 1)));
+
+ctx = fakeCtx(old, 300_000);
+await input({ text: "agora corrija o aviso em bar.ts", source: "interactive" }, ctx);
+assert.match(String(ctx.instructions[0]), /corrija o aviso em bar\.ts/);
+ctx = fakeCtx(old, 300_000); // sem texto: compacta no formato padrão, sem a chave
+await input({ text: "", source: "interactive" }, ctx);
+assert.deepEqual(ctx.instructions, [undefined]);
+
 console.log("compactar-pausa: ok");

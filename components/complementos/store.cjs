@@ -95,4 +95,27 @@ function addRoot(db, dir) {
   if (db.prepare('SELECT count(*) AS n FROM roots').get().n >= 32) throw hint('O limite é de 32 pastas de descoberta. Escolha uma pasta que reúna os complementos.');
   db.prepare('INSERT INTO roots(key,path) VALUES (?,?)').run(key(dir), dir);
 }
-module.exports = { key, legacyKey, has, legacy, localPath, withStore, settings, projectChoices, setChoice, addRoot };
+// Pastas do projeto: onde um subagente pode nascer. Tabelas opcionais, criadas na primeira gravação, para que
+// uma versão anterior do Desktop continue abrindo o mesmo catálogo (user_version 1).
+const SCOPE = `CREATE TABLE IF NOT EXISTS folders (project TEXT NOT NULL, key TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(project,key)) STRICT;
+  CREATE TABLE IF NOT EXISTS reach (project TEXT PRIMARY KEY, everywhere INTEGER NOT NULL CHECK(everywhere IN (0,1))) STRICT;`;
+const MAX_FOLDERS = 32;
+function folders(db, folder) {
+  const project = key(folder);
+  if (!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='folders'").get()) return { extra: [], everywhere: false };
+  return { extra: db.prepare('SELECT path FROM folders WHERE project=? ORDER BY key').all(project).map(r => r.path),
+    everywhere: !!db.prepare('SELECT everywhere FROM reach WHERE project=?').get(project)?.everywhere };
+}
+function setFolder(db, folder, dir, present) {
+  db.exec(SCOPE);
+  const project = key(folder);
+  if (!present) { db.prepare('DELETE FROM folders WHERE project=? AND key=?').run(project, key(dir)); return; }
+  if (db.prepare('SELECT 1 FROM folders WHERE project=? AND key=?').get(project, key(dir))) return;
+  if (db.prepare('SELECT count(*) AS n FROM folders WHERE project=?').get(project).n >= MAX_FOLDERS) throw hint(`O limite é de ${MAX_FOLDERS} pastas por projeto. Use Computador todo ou tire uma pasta da lista.`);
+  db.prepare('INSERT INTO folders(project,key,path) VALUES (?,?,?)').run(project, key(dir), dir);
+}
+function setEverywhere(db, folder, everywhere) {
+  db.exec(SCOPE);
+  db.prepare('INSERT INTO reach(project,everywhere) VALUES (?,?) ON CONFLICT(project) DO UPDATE SET everywhere=excluded.everywhere').run(key(folder), Number(everywhere));
+}
+module.exports = { key, legacyKey, has, legacy, localPath, withStore, settings, projectChoices, setChoice, addRoot, folders, setFolder, setEverywhere };

@@ -38,3 +38,9 @@ Não considere uma função concluída só porque funciona. Ela precisa ser comp
 Tenha autonomia criativa para propor soluções melhores, sem tratar estas diretrizes como uma lista rígida de funcionalidades.
 
 Em tarefas exclusivamente técnicas, não carregue as skills de experiência do usuário à toa.
+
+## Ritmo e conversa
+
+Não adie para "uma próxima etapa" o que dá para fazer certo agora, e não proponha uma versão reduzida por precaução. Quando um risco for real, diga qual é e siga pelo caminho que o contorna; pare só para decisão que é minha ou ação com efeito externo.
+
+Quando eu fizer perguntas, responda cada uma no chat antes de continuar o trabalho. Explique com as palavras do produto, não com as do código.

@@ -1,0 +1,1 @@
+Quero poder arquivar uma nota: ela sai da lista, mas não é apagada.

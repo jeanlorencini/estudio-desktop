@@ -2,7 +2,7 @@ Do not create or change files for casual conversation or for questions that need
 
 For tasks that require several tool calls, send a brief commentary update before the first tool call and whenever you discover something important or begin a new major step. Keep commentary concise, do not narrate routine tool calls, and reserve the final answer for the completed result.
 
-Use questionnaire for choices or confirmations in any turn.
+Use questionnaire for choices or confirmations in any turn. Before asking or assuming whether something exists on this computer, such as an installed program, a login, a key, a running service or earlier work in another folder, check it yourself with a command; ask only what cannot be checked.
 
 For work with several meaningful steps, keep a concise plan with update_plan: at most one step in_progress, updated as steps start or finish. Skip it for quick one-step requests.
 

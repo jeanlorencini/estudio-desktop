@@ -1,21 +1,30 @@
 # Estado atual
 
-Atualizado em 2026-12-12. O histórico das decisões está em [DECISOES.md](../DECISOES.md), seção "Revisão contra o OhMyGame".
+Atualizado em 2026-12-20. O histórico das decisões está em [DECISOES.md](../DECISOES.md), seção "Revisão contra o OhMyGame".
 
 ## Feito por último
 
-- Celular (2026-12-15, [CELULAR.md](CELULAR.md)): botão "Celular" no Desktop, com acesso ligado ou desligado, Tailscale, QR de pareamento e lista de aparelhos. O hub fica em `src-tauri/src/celular.rs`, só em 127.0.0.1:47650. O app (PWA) está em `celular/` e `public/celular/`. A extensão `perfil/extensions/celular.ts` liga cada pi ao hub, e o `questionnaire.ts` aceita resposta pelo celular. Testado com o Desktop real no BgDesk e o app no Playwright (412 e 360 px, tablet): parear, código reusado recusado, mensagem e resposta ao vivo, pergunta respondida no celular fechando a do PC, parar, conversa nova, outras conversas, voltar do Android, remover aparelho, reconectar depois de reiniciar o PC e retomar uma conversa fechada. Em 2026-12-15 funcionou num Android real (Chrome) pelo Tailscale (`https://<pc>.<tailnet>.ts.net`): pareou pelo QR e acompanhou e mandou mensagens numa conversa. **Falta testar** instalar o PWA na tela inicial e o botão Ligado configurando o `tailscale serve` sozinho (desta vez o serve foi ligado à mão depois de ativar o Serve na tailnet). Ditado por voz no campo (botão de microfone, Web Speech pt-BR, uma frase por toque por causa dos bugs do Chrome Android) testado no celular real: o Jean ditou e enviou. No Android, o DNS privado fixo (ex.: one.one.one.one) impede o nome .ts.net; precisa ficar em Automático, e o aviso de "PC não responde" diz isso.
-- `extensions/compactar-pausa*.ts`: compacta antes da primeira mensagem depois de mais de 1 h parado, com contexto acima de 150 mil tokens.
-- `extensions/pesquisa-web*.ts`: ferramenta `web_search`, numa chamada à parte ao Opus 5.5 medium via CLIProxyAPI. Ela busca pela Exa e lê páginas pelo Jina Reader, as fontes do canal web do Agent-Reach, e recorre à busca da Anthropic quando a Exa falha. Só a resposta e as fontes entram na conversa. A regra de quando pesquisar fica nos `promptGuidelines` da própria ferramenta.
-- `prompt.md`: uma frase sobre chamadas paralelas. `minhas-instrucoes.md`: as skills de UX passaram a valer pela tarefa, não pelo projeto.
-- `estudio.cmd` (no perfil e em `~/.local/bin`) carrega as duas extensões novas. `scripts/setup.test.mjs` confere.
-- `scripts/prova`: `variantes/<v>/args`, `tarefas/<T>.fixture/` e as tarefas U1, U2, W2 e W4.
-- Codemode do Pi avaliado e descartado.
+- Pastas do projeto (2026-12-20): seção "Pastas deste projeto" no painel Complementos, recusa do subagente que explica, ferramenta `add_project_folder` que pergunta e inclui, e linha oculta ao agente. Provado no Desktop real (build de depuração no BgDesk). Detalhes em DECISOES.md e [COMPLEMENTOS.md](COMPLEMENTOS.md). Vale só depois de gerar e instalar o NSIS novo.
+- Memória entre projetos (2026-12-20): `extensions/memoria*.ts` põe no contexto o índice do vault de notas do Jean, configurado em `%USERPROFILE%\.pi-estudio\memoria.json` (pessoal, fora do repositório). O `/passagem` grava no vault. Prova T11: 0 de 3 sem o índice, 3 de 3 com ele.
+- `prompt.md` (2026-12-20): frase para conferir o computador antes de perguntar ou supor; prova `conferir1`, 0 de 3 contra 3 de 3.
+- Armadilhas das sessões reais (2026-12-20, ver DECISOES.md): seção "Ritmo e conversa" no `minhas-instrucoes.md`, "Gotchas" na `qa` e o atalho `/passagem`. O que falta decidir está em [RASCUNHO-MELHORIAS.md](RASCUNHO-MELHORIAS.md), temporário.
+- Do `claude-code-best-practice` (2026-12-20, ver DECISOES.md): a compactação após pausa usa a próxima mensagem como foco, o `reviewer` foi reescrito, e há os atalhos `/revisar`, `/prove`, `/elegante` e `/entrevista` em `perfil/prompts/`. Os `TAREFA*.md` foram para `docs/historico/`. A prova `scripts/prova/explorar` derrubou a ideia de mandar um scout antes de explorar, e a `scripts/prova/revisor` compara definições do `reviewer` numa mudança com defeitos plantados.
+- Tudo de 2026-12-20 está no disco, sem commit. Itens anteriores: [historico/ESTADO-ate-2026-12-15.md](historico/ESTADO-ate-2026-12-15.md).
 
-- Agent-Reach avaliado (2026-12-12, ver DECISOES.md). Nas perguntas abertas, a busca pela Exa e pelo Jina foi a melhor resposta em 12 de 12 julgamentos e custou menos. Nas factuais, o resultado empatou. Por isso essas fontes entraram no `web_search`. O script da comparação é `scripts/prova/pesquisa/reach.py`.
-- YouTube e Reddit (2026-12-12): o `web_search` ganhou as ferramentas internas `youtube` (legendas e busca) e `reddit` (tópico com comentários e busca). Elas chamam o Agent-Reach isolado em `%USERPROFILE%\.pi-estudio\agent-reach`, que o setup instala pelo uv. O Reddit está logado com a sessão do Jean, copiada do Chrome dele num teste. O GitHub ficou de fora.
-- YouTube.js (2026-12-12): na ferramenta `youtube`, qualquer falha do Agent-Reach, ou resposta vazia, passa na hora para o YouTube.js 18.3.0, instalado pelo setup em `%USERPROFILE%\.pi-estudio\youtubejs` (lockfile em `perfil/youtubejs`). A fonte de cada chamada fica em `details.youtube`. Testado pelo Pi com 429 simulado.
+## Não verificado
+
+- `/entrevista`: nunca rodou com a interface de perguntas. `/elegante`: só a expansão do texto.
+- Compactação com foco e memória depois de uma compactação real em conversa longa.
+- O que o `/passagem` grava no vault em trabalho de verdade (um teste em cópia; a primeira gravação real foi feita à mão em 2026-12-20, nesta conversa, que não tinha a extensão carregada).
+- Efeito da seção "Ritmo e conversa" e da frase de conferir o computador fora dos casos testados e em outros modelos.
 
 ## Próximo passo
 
+1. Decidir o commit das mudanças de 2026-12-20 (ação do Jean).
+2. Gerar e instalar o NSIS com as pastas do projeto (ação do Jean) e ver em trabalho real no outro projeto.
+3. Worktree por conversa: desenho, usando a lista de pastas do projeto (a cópia isolada vira uma pasta extra criada pelo Desktop).
+4. Poda do `prompt.md` por modelo (prova tirando um parágrafo por vez) e atalho `/depurar`.
+5. Menores: exemplos de uso nas ferramentas próprias, conferência contra o changelog do Pi a cada atualização, limpeza dos `.bak` do perfil.
+6. Quando o rascunho estiver esgotado, apagar `docs/RASCUNHO-MELHORIAS.md`.
 - Acompanhar em sessões reais o `details.backend` e o `details.fallback` do `web_search` (limite gratuito da Exa), a frequência do 429 do YouTube e o `details.youtube` (quantas vezes a reserva respondeu).
+- O `/revisar` custa caro (858 mil tokens de entrada numa mudança pequena): usar em mudança de risco. O `/passagem` com gravação no vault custou 594 mil no teste.

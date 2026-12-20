@@ -1,6 +1,6 @@
 # Painel da direita: só o que o agente desta sessão está usando
 
-Análise da tarefa [TAREFA-PAINEL.md](../TAREFA-PAINEL.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Painel da sessão".
+Análise da tarefa [TAREFA-PAINEL.md](historico/TAREFA-PAINEL.md), com as skills `ux-heuristics` (Nielsen, Krug) e `design-everyday-things` (Norman). As decisões técnicas estão em [DECISOES.md](../DECISOES.md), na seção "Painel da sessão".
 
 **Situação:** as perguntas de produto foram respondidas (1b, 2a, 3a, seção 5) e o desenho foi implementado e testado. Os resultados e a RAM medida antes e depois estão no [RELATORIO.md](../RELATORIO.md). Este documento guarda a análise e as medições feitas antes da implementação.
 

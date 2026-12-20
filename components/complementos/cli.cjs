@@ -6,12 +6,13 @@ async function main() {
   for await (const b of process.stdin) { if ((size += b.length) > 1024 * 1024) throw hint('Solicitação grande demais.'); chunks.push(b); }
   let q; try { q = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw hint('A solicitação do catálogo não é JSON válido.'); }
   if (!q || typeof q !== 'object' || Array.isArray(q)) throw hint('Solicitação inválida.');
-  const { storeDir, folder, id, enabled, path, url, revision, ids } = q;
+  const { storeDir, folder, id, enabled, path, url, revision, ids, op, everywhere } = q;
   const policy = require('./policy.cjs'); let value;
   switch (process.argv[2]) {
     case 'catalog': value = policy.catalog({ storeDir, folder }); break;
     case 'choose': value = policy.choose({ storeDir, folder, id, enabled }); break;
     case 'root': value = policy.root({ storeDir, folder, path }); break;
+    case 'folders': value = op ? policy.setFolders({ storeDir, folder, op, path, everywhere }) : policy.folders({ storeDir, folder }); break;
     case 'githubPreview': value = await require('./github.cjs').previewGithub({ url }); break;
     case 'githubInstall': value = await policy.githubInstall({ storeDir, folder, url, revision, ids }); break;
     default: throw hint('Operação de catálogo desconhecida.');

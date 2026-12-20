@@ -152,4 +152,29 @@ function loadProject(o) {
   }
   return { skills, servers, native, warnings: list.warnings, complete, revision: s.revision };
 }
-module.exports = { catalog, choose, root, githubInstall, loadProject, projectChoices: store.projectChoices };
+function folders(o) {
+  const ctx = context(o);
+  return { folder: ctx.folder, ...store.withStore(ctx.storeDir, false, db => store.folders(db, ctx.folder)) };
+}
+const within = (root, file) => { const rel = path.relative(root, file); return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+function extraFolder(ctx, value) {
+  let dir; try { dir = store.localPath(value); } catch { throw hint('Escolha uma pasta deste computador, com o caminho completo.'); }
+  try { if (!fs.statSync(dir).isDirectory()) throw 0; dir = store.localPath(fs.realpathSync.native(dir)); }
+  catch { throw hint('Essa pasta não existe ou não está acessível.'); }
+  if (!path.relative(path.parse(dir).root, dir)) throw hint('Para liberar um disco inteiro, use Computador todo.');
+  if (within(store.key(ctx.folder), store.key(dir))) throw hint('Essa pasta já faz parte do projeto.');
+  return dir;
+}
+// op: add | remove | everywhere. Devolve a lista inteira, como o catálogo.
+function setFolders(o) {
+  const ctx = context(o);
+  if (o.op === 'everywhere' && typeof o.everywhere !== 'boolean') throw hint('Escolha ligar ou desligar Computador todo.');
+  if (o.op !== 'everywhere' && o.op !== 'add' && o.op !== 'remove') throw hint('Operação de pastas desconhecida.');
+  const dir = o.op === 'add' ? extraFolder(ctx, o.path) : o.op === 'remove' ? store.localPath(o.path) : undefined;
+  store.withStore(ctx.storeDir, true, db => {
+    if (o.op === 'everywhere') store.setEverywhere(db, ctx.folder, o.everywhere);
+    else store.setFolder(db, ctx.folder, dir, o.op === 'add');
+  });
+  return folders(ctx);
+}
+module.exports = { catalog, choose, root, githubInstall, loadProject, projectChoices: store.projectChoices, folders, setFolders };

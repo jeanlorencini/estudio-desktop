@@ -447,6 +447,7 @@ async fn pick_folder(webview: Webview, app: AppHandle, purpose: Option<String>) 
     let title = match purpose.as_deref() {
         Some("skill") => "Escolha a pasta que contém SKILL.md",
         Some("addons") => "Escolha a pasta de complementos para incluir no catálogo",
+        Some("scope") => "Escolha a pasta que entra neste projeto",
         _ => "Escolha a pasta do projeto",
     };
     let mut dialog = app.dialog().file().set_title(title);
@@ -1089,6 +1090,7 @@ pub fn run() {
             catalog::addons_catalog,
             catalog::addons_choose,
             catalog::addons_root,
+            catalog::addons_folders,
             catalog::addons_github_preview,
             catalog::addons_github_install,
             addons_add,

@@ -7,7 +7,8 @@
   "quietStartup": "header",
   "compaction": {
     "modelOverrides": {
-      "cliproxy/claude-opus-5-5": { "reserveTokens": 600000, "keepRecentTokens": 60000 }
+      "cliproxy/claude-opus-5-5": { "reserveTokens": 600000, "keepRecentTokens": 60000 },
+      "cliproxy/claude-fable-5-2": { "reserveTokens": 600000, "keepRecentTokens": 60000 }
     }
   }
 }

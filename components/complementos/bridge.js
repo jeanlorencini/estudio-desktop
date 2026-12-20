@@ -20,7 +20,9 @@ const blocked = () => ({ block: true, reason: DISABLED });
 const valid = e => e && typeof e.id === 'string' && !!e.id && typeof e.name === 'string' && !!e.name && typeof e.projectLocal === 'boolean';
 
 export function bindBridge(pi, launch, policy, host) {
-  const { inProject } = localRequire(preload);
+  const { inProject: underProject } = localRequire(preload);
+  // Um subagente numa pasta extra usa a seleção do projeto da aba. O parâmetro de pasta é ignorado de propósito.
+  const inProject = (_folder, cwd) => underProject(launch.folder, cwd) || (!!launch.outside && underProject(launch.outside, cwd));
   const options = { storeDir: launch.storeDir, folder: launch.folder };
   const bridgePath = physical(fileURLToPath(import.meta.url));
   const skills = new Map(), servers = new Map(), registered = new Set(), toolOwners = new Map();
@@ -42,7 +44,8 @@ export function bindBridge(pi, launch, policy, host) {
       if (initial && inProject(launch.folder, ctx.cwd)) return { choices: choices(), trusted: trusted(ctx) };
     } catch { /* Sem seleção legível, só as operações geridas deixam de funcionar. */ }
   }
-  function trusted(ctx) { return !launch.parentDeniedTrust && ctx.isProjectTrusted() === true; }
+  // A confiança foi dada à pasta do projeto. Numa pasta extra, os complementos locais do projeto ficam de fora.
+  function trusted(ctx) { return !launch.parentDeniedTrust && underProject(launch.folder, ctx.cwd) && ctx.isProjectTrusted() === true; }
   function allowed(entry, now) {
     if (!entry || !now || (entry.projectLocal && !now.trusted)) return false;
     const before = Object.hasOwn(initial, entry.id) ? initial[entry.id] : undefined;
@@ -220,6 +223,65 @@ export function bindBridge(pi, launch, policy, host) {
   });
 }
 
+// Pastas do projeto: o agente fica sabendo quais são e pede uma nova pela ferramenta, que pergunta na tela.
+// Só na conversa principal da aba: um subagente não tem tela para a pergunta.
+export const FOLDER_TOOL = 'add_project_folder';
+export function foldersNotice(folder, scope) {
+  const ask = `Subagents in other folders are refused; call ${FOLDER_TOOL} to ask the user to include one.`;
+  if (scope.everywhere) return 'Project folders: this project covers the whole computer, so subagents may run in any folder.';
+  if (!scope.extra.length) return `Project folders: only ${folder} now. ${ask}`;
+  return `Project folders: ${[folder, ...scope.extra].join('; ')}. Subagents may run in any of them, with this project's add-ons. ${ask}`;
+}
+export function bindFolders(pi, launch, policy) {
+  const options = { storeDir: launch.storeDir, folder: launch.folder };
+  const read = () => { try { return policy.folders(options); } catch { return undefined; } };
+  const sig = s => JSON.stringify([s.everywhere, s.extra.map(key)]);
+  const declined = new Set();
+  let told;
+  const forget = () => { told = undefined; };
+  pi.on('session_start', () => { forget(); declined.clear(); });
+  pi.on('session_compact', forget);
+  pi.on('session_tree', forget);
+  pi.on('before_agent_start', event => {
+    if (event.messageType !== 'user') return;
+    const s = read();
+    if (!s) return;
+    const now = sig(s), plain = !s.everywhere && !s.extra.length;
+    // Só a pasta do projeto é o padrão: não há o que dizer até a lista mudar.
+    if (now === told || (told === undefined && plain)) { told = now; return; }
+    told = now;
+    return { message: { customType: 'pastas-projeto', content: foldersNotice(launch.folder, s), display: false } };
+  });
+  const reply = (text, details = {}) => ({ content: [{ type: 'text', text }], details });
+  pi.registerTool({
+    name: FOLDER_TOOL,
+    label: 'Pasta do projeto',
+    description: 'Ask the user to include a folder in this project so subagents can start there. Subagents start only inside the project folders; call this once when a subagent is refused for a folder outside them. The user answers on screen, so do not ask about it again.',
+    parameters: { type: 'object', properties: { path: { type: 'string', description: 'Absolute path of the folder' } }, required: ['path'], additionalProperties: false },
+    async execute(_id, input, _signal, _onUpdate, ctx) {
+      if (!ctx.hasUI) return reply('No screen to ask the user. Tell the user which folder you need.', { added: false });
+      const dir = path.resolve(ctx.cwd, String(input.path ?? ''));
+      const s = read();
+      if (!s) return reply('The project folders could not be read. Tell the user to check the Complementos panel.', { added: false });
+      const here = physical(dir);
+      const inside = root => { const r = physical(root), rel = r && here && path.relative(r, here); return rel !== undefined && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+      if (s.everywhere || inside(launch.folder) || s.extra.some(inside)) return reply(`${dir} is already in this project. Subagents can run there.`, { added: false });
+      if (!here) return reply(`${dir} does not exist. Create it first or check the path.`, { added: false });
+      if (declined.has(here)) return reply('The user already declined this folder in this conversation. Work without a subagent there.', { added: false });
+      const yes = await ctx.ui.confirm('Incluir pasta neste projeto?',
+        `${dir}\n\nSubagentes poderão trabalhar nessa pasta com os complementos deste projeto. Dá para tirar depois em Complementos, Pastas deste projeto.`);
+      if (!yes) { declined.add(here); return reply('The user declined. Do not ask again; work without a subagent in that folder.', { added: false }); }
+      try {
+        const after = policy.setFolders({ ...options, op: 'add', path: dir });
+        told = sig(after);
+        return reply(`Included ${dir} in the project folders. Retry the subagent there.`, { added: true });
+      } catch (err) {
+        return reply(`Not included: ${err?.publicMessage ?? 'the project folders could not be saved.'}`, { added: false });
+      }
+    },
+  });
+}
+
 export default async function desktopBridge(pi) {
   if (!scope) return; // Inclusive um -e reaproveitado fora de uma aba do Desktop.
   if (scope.openPlan) localRequire('./trail.cjs').bindPlan(pi, scope.openPlan, ctx =>
@@ -233,6 +295,7 @@ export default async function desktopBridge(pi) {
     const { createMcpExtension } = installed('extensions/mcp/index.js');
     const { resolveReadPath } = installed('core/tools/path-utils.js');
     let transport;
+    if (scope.main) try { bindFolders(pi, scope, policy); } catch { /* Sem a lista, o Pi só segue recusando fora da pasta. */ }
     bindBridge(pi, scope, policy, { createMcpExtension, getAgentDir, resolveReadPath,
       loadMcpConfig: opts => installed('extensions/mcp/config.js').loadMcpConfig(opts),
       createDefaultTransport: (...args) => (transport ??= installed('extensions/mcp/runtime.js').createDefaultTransport)(...args),

@@ -18,6 +18,17 @@ function inProject(folder, cwd) {
   catch { return false; }
 }
 
+// Pastas extras ou Computador todo, escolhidos no painel. Só consultado quando o Pi nasce fora da pasta do projeto.
+function covered(storeDir, folder, cwd) {
+  try {
+    const store = require('./store.cjs');
+    const scope = store.withStore(storeDir, false, db => store.folders(db, folder));
+    if (scope.everywhere) return path.isAbsolute(cwd);
+    const here = real(cwd);
+    return scope.extra.some(dir => { try { return inside(real(dir), here); } catch { return false; } });
+  } catch { return false; }
+}
+
 function piPackage(entry) {
   try {
     const file = real(entry);
@@ -119,8 +130,15 @@ function activate() {
   try {
     if (path.isAbsolute(project) && path.isAbsolute(storeDir)) folder = real(project);
   } catch { /* Escopo incompleto ou pasta removida. */ }
-  if (pkg.version !== '1.8.0' || !folder || !inProject(folder, process.cwd()) || !fs.existsSync(BRIDGE)) {
-    process.stderr.write('Estúdio: não foi possível iniciar o Pi 1.8.0 no escopo deste projeto.\n');
+  const here = process.cwd(), home = folder && inProject(folder, here);
+  const outside = folder && !home && covered(storeDir, folder, here);
+  if (pkg.version !== '1.8.0' || !folder || !(home || outside) || !fs.existsSync(BRIDGE)) {
+    // O agente lê esta linha no resultado do subagente: ela precisa dizer o que fazer, não só que falhou.
+    const away = pkg.version === '1.8.0' && folder && !home && fs.existsSync(BRIDGE);
+    process.stderr.write(away
+      ? `Estúdio: a pasta ${here} está fora das pastas deste projeto (${folder}), então o Pi não inicia nela. ` +
+        'Não tente de novo nessa pasta: chame a ferramenta add_project_folder com ela, que pergunta ao usuário e, com o sim, a inclui no projeto.\n'
+      : 'Estúdio: não foi possível iniciar o Pi 1.8.0 no escopo deste projeto.\n');
     process.exit(2);
   }
   if (!call.mcp) process.env.ESTUDIO_ADDON_NO_MCP = '1';
@@ -128,8 +146,9 @@ function activate() {
   // Nem uma extensão que falhe ao carregar pode passar confiança positiva para um filho.
   process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = '1';
   process.argv.splice(2, process.argv.length - 2, ...call.args);
-  const reportAddons = call.tui && same(folder, real(process.cwd())) ? reporter(token) : undefined;
-  return Object.freeze({ storeDir, folder, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
+  const main = call.tui && same(folder, real(here));
+  const reportAddons = main ? reporter(token) : undefined;
+  return Object.freeze({ storeDir, folder, outside: outside ? real(here) : undefined, main, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
     openPlan: reportAddons ? require('./trail.cjs').planReporter(token) : undefined });
 }
 

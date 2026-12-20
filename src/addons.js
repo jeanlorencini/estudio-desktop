@@ -20,6 +20,14 @@ const content = `
   </header>
   <div id="addons-target" class="addons-project"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5h5l2 2h8v8.75h-15z"/></svg>
     <span>Projeto:</span> <strong id="addons-project"></strong><span id="addons-path"></span></div>
+  <details id="addons-scope"><summary><span>Pastas deste projeto</span><span id="addons-scope-summary"></span></summary>
+    <div class="addons-scope-body">
+      <p class="addons-note" id="addons-scope-hint">Onde o agente pode abrir subagentes, com os complementos deste projeto. Não é uma trava: pelo terminal o agente ainda alcança outras pastas.</p>
+      <ul id="addons-scope-list" aria-label="Pastas deste projeto"></ul>
+      <div class="addons-actions"><button id="addons-scope-add" class="secondary" type="button">Incluir pasta…</button>
+        <label class="addons-scope-all"><input id="addons-scope-all" type="checkbox" aria-describedby="addons-scope-all-hint"> Computador todo</label>
+        <span id="addons-scope-all-hint" class="addons-note">subagentes em qualquer pasta</span></div>
+    </div></details>
   <section id="addons-library" aria-label="Catálogo de complementos">
     <div class="addons-tools">
       <div class="addons-search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.2 4.2"/></svg>
@@ -374,8 +382,61 @@ export function createAddons({ getProject, onCatalog, sessionInfo, reload, fresh
     name.placeholder = value === "skill" ? "Usar o nome do SKILL.md" : "Nome do servidor";
     hide($("pick"), value !== "skill"); hide($("secrets"), value === "skill"); hide($("args-wrap"), value !== "stdio");
   }
+  // Pastas deste projeto: lidas e gravadas à parte do catálogo. Valem já para os próximos subagentes, sem recarregar.
+  const scopeBox = $("scope"), scopeAll = $("scope-all"), scopeAdd = $("scope-add");
+  function scopeControls(s) {
+    const busy = !!s.scopeBusy || !s.scope;
+    disable(scopeAdd, busy || !!s.scope?.everywhere); disable(scopeAll, busy);
+    for (const b of $("scope-list").querySelectorAll("button")) disable(b, busy);
+  }
+  function applyScope(s, scope) {
+    s.scope = scope;
+    text($("scope-summary"), !scope ? "indisponível" : scope.everywhere ? "computador todo" : scope.extra.length ? `esta e mais ${quantity(scope.extra.length, "pasta", "pastas")}` : "só esta pasta");
+    if (!scope) { $("scope-list").replaceChildren(); scopeControls(s); return; }
+    const row = (dir, extra) => {
+      const li = document.createElement("li"), name = node("span", dir); name.className = "addons-scope-path"; name.title = dir;
+      li.append(name);
+      if (!extra) { const tag = node("span", "projeto"); tag.className = "addons-kind"; li.append(tag); }
+      else {
+        const b = node("button", "Tirar"); b.type = "button"; b.className = "addons-scope-remove"; attr(b, "aria-label", `Tirar ${leaf(dir)} deste projeto`);
+        b.addEventListener("click", () => changeScope(s, { op: "remove", path: dir }, () => `“${leaf(dir)}” saiu das pastas deste projeto.`));
+        li.append(b);
+      }
+      return li;
+    };
+    $("scope-list").replaceChildren(row(s.folder, false), ...scope.extra.map((dir) => row(dir, true)));
+    $("scope-list").classList.toggle("addons-scope-off", scope.everywhere);
+    scopeAll.checked = scope.everywhere;
+    scopeControls(s);
+  }
+  async function loadScope(s) {
+    try { const scope = await invoke("addons_folders", { folder: s.folder }); if (current(s)) applyScope(s, scope); }
+    catch { if (current(s)) applyScope(s, null); }
+  }
+  async function changeScope(s, args, message) {
+    if (!current(s) || s.scopeBusy) return;
+    s.scopeBusy = true; scopeControls(s); notice("Salvando as pastas…");
+    try {
+      const scope = await inOrder(s, () => invoke("addons_folders", { folder: s.folder, ...args }));
+      if (current(s) && scope) { applyScope(s, scope); notice(message(scope)); }
+    } catch (err) { if (current(s)) { notice(`Não foi possível mudar as pastas: ${problem(err)}`, true); scopeAll.checked = !!s.scope?.everywhere; } }
+    finally { s.scopeBusy = false; if (current(s)) scopeControls(s); }
+  }
+  scopeBox.addEventListener("toggle", () => { if (scopeBox.open && current(view)) loadScope(view); });
+  scopeAll.addEventListener("change", () => {
+    const everywhere = scopeAll.checked;
+    changeScope(view, { op: "everywhere", everywhere }, () => everywhere ? "Computador todo ligado: subagentes podem trabalhar em qualquer pasta." : "Computador todo desligado: subagentes só nas pastas da lista.");
+  });
+  scopeAdd.addEventListener("click", async () => {
+    const s = view;
+    if (!current(s) || s.scopeBusy) return;
+    const path = await invoke("pick_folder", { purpose: "scope" }).catch((err) => { notice(problem(err), true); });
+    if (!path || !current(s)) return;
+    changeScope(s, { op: "add", path }, () => `“${leaf(path)}” incluída. Subagentes já podem trabalhar nela, e o agente fica sabendo na próxima mensagem.`);
+  });
+
   function page(s, adding) {
-    hide(library, adding); hide(add, !adding); hide($("new"), adding);
+    hide(library, adding); hide(add, !adding); hide($("new"), adding); hide(scopeBox, adding);
     text($("title"), adding ? "Adicionar complementos" : "Complementos");
     resetPreview(s); $("github").reset(); url.setCustomValidity(""); form.reset(); $("manual").open = false;
     if (adding) { formKind(); add.scrollTop = 0; url.focus(); }
@@ -532,6 +593,7 @@ export function createAddons({ getProject, onCatalog, sessionInfo, reload, fresh
     list.replaceChildren(); search.value = ""; notice(); page(s, false);
     $("provenance").open = false; $("provenance").hidden = true;
     $("add-fields").disabled = false; attr(add, "aria-busy", false); filtersChanged(s);
+    scopeBox.open = false; applyScope(s, null); text($("scope-summary"), ""); loadScope(s);
     opener.focus(); dialog.showModal(); search.focus(); library.scrollTop = scroll.scrollTop = 0;
     load(s); refresh();
   });

@@ -1,5 +1,7 @@
 # Tarefa: painel que mostra só o que o agente desta sessão está usando
 
+> **Histórico.** Pedido original desta etapa, já cumprido. Não é instrução atual: o estado do projeto está em [ESTADO.md](../ESTADO.md) e as decisões em [DECISOES.md](../../DECISOES.md).
+
 O Estúdio Desktop já funciona (veja `RELATORIO.md` e `DECISOES.md`). Esta tarefa muda o painel da direita. Use as skills `ux-heuristics` e `design-everyday-things` para analisar o problema e decidir o desenho, e cite na análise as heurísticas e princípios que sustentam cada escolha.
 
 Você roda em turnos. Escolha técnica com resposta certa você decide e registra em `DECISOES.md`. Escolha de produto ou trade-off sem resposta técnica certa: encerre o turno com a pergunta numerada, as opções e a sua recomendação, e pare. Não pergunte o que dá para descobrir lendo, rodando ou medindo.

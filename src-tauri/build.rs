@@ -25,6 +25,7 @@ fn main() {
         "addons_catalog",
         "addons_choose",
         "addons_root",
+        "addons_folders",
         "addons_github_preview",
         "addons_github_install",
         "addons_add",

@@ -1,5 +1,7 @@
 # Tarefa: Estúdio Desktop
 
+> **Histórico.** Pedido original desta etapa, já cumprido. Não é instrução atual: o estado do projeto está em [ESTADO.md](../ESTADO.md) e as decisões em [DECISOES.md](../../DECISOES.md).
+
 Construa um aplicativo desktop para Windows 11 que junte, numa única janela, o estúdio atual e o visualizador ao vivo do BgDesk.
 
 Você roda em turnos. Escolhas técnicas com resposta certa você decide sozinho e registra, com o motivo, em `DECISOES.md`. Quando a escolha for de produto ou um trade-off sem resposta técnica certa, encerre o turno com a pergunta, numerada e com as opções e a sua recomendação, e pare. A resposta chega na mensagem seguinte. Não pergunte o que você consegue descobrir lendo, rodando ou medindo.
