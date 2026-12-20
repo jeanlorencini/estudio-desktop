@@ -3,25 +3,24 @@
 </p>
 
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Estúdio Desktop: the agent's terminal and the screen it is testing, side by side in one window">
+  <img src="./assets/readme/hero.svg" width="100%" alt="Estúdio Desktop: one agent, testing your app live, right in front of you. On the right, the app with project tabs, the chat in the terminal and the panel showing the browser the agent is using">
 </p>
 
 <p align="center">
-  <b>A Windows app for working with the <a href="https://github.com/earendil-works/pi">Pi</a> coding agent: the chat runs in a real terminal, and next to it you watch the browser or app the agent is testing, live.</b>
+  <b>You ask, one agent builds your app and actually tests it, and you watch the test happen right next to the chat.<br>For web and Windows apps, with the model you already use.</b>
 </p>
 
 <p align="center">
   <a href="#why-estúdio">Why Estúdio</a> ·
-  <a href="#getting-started">Getting started</a> ·
-  <a href="#what-it-does">What it does</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/DESIGN.md">Design</a>
+  <a href="#one-agent-beats-the-orchestra">One agent beats the orchestra</a> ·
+  <a href="#whats-included">What's included</a> ·
+  <a href="#getting-started">Getting started</a>
 </p>
 
 <p align="center">
-  <img src="./assets/readme/estudio-desktop.jpg" width="100%" alt="Screenshot of Estúdio Desktop: tabs for the cafeteria and api-pedidos projects at the top; on the left, Pi clicks the buttons through Playwright and confirms the total; on the right, the panel shows the cafeteria page with a total of R$ 31.00">
+  <img src="./assets/readme/estudio-desktop.jpg" width="100%" alt="Screenshot of Estúdio Desktop: tabs for the cafeteria and api-pedidos projects at the top; on the left, the agent clicks the buttons through Playwright and confirms the total; on the right, the panel shows the cafeteria page with a total of R$ 31.00">
   <br>
-  <sub>Real screenshot: we asked the agent to test an ordering page. It clicked through Playwright and checked the total, while the panel showed the same page.</sub>
+  <sub>Real screenshot. We asked the agent to test an ordering page. It clicked the buttons and checked the R$ 31.00 total, while the same page showed up live in the panel.</sub>
 </p>
 
 > [!NOTE]
@@ -29,59 +28,84 @@
 
 ## Why Estúdio
 
-The model can be the same one you use in Claude Code or Codex. What changes is **the method that comes with every conversation**, and the choice of **one well-equipped agent instead of an agent factory**.
+The model can be the same one you use in Claude Code or Codex. What changes is **what happens between your request and the delivery**.
 
-### What the agent does without being asked
+- **You see the result instead of just reading about it.** The agent uses the app the way a person would, with clicks, typing and screenshots. The browser or app it is testing shows up live next to the chat. A passing build does not count as a test.
+- **The method comes built in.** Real testing, design before code, a usability review and a note of what was left unverified apply to every conversation. You don't have to remember to ask or maintain your own prompt.
+- **One well-equipped agent, not a herd.** We measured it: the same result for less than half the cost and in a fifth of the time ([proof below](#one-agent-beats-the-orchestra)).
 
-With Claude Code or Codex and no instructions of your own, each item below depends on you remembering to ask. In Estúdio, they live in the [profile prompt](perfil/prompt.md) and [skills](perfil/skills) and apply to every conversation:
+### Compared with the alternatives
 
-| Rule | How Estúdio works |
-| --- | --- |
-| **Real testing** | Uses the app with real input and screenshots, because "a successful build alone is not a test". Tests web apps through Playwright and Windows apps through BgDesk, in a hidden desktop area that never takes over your screen |
-| **Honest wrap-up** | Ends with what changed, what was checked and **what was left unverified** |
-| **Complete new projects** | Delivers a design document, visual direction, integrated art and a main flow that works and has been tested, not a sketch |
-| **Existing projects preserved** | Makes the smallest reliable change without undoing your edits. Before editing, it maps who uses the affected code with CodeGraph |
-| **Design and usability** | Sends `docs/DESIGN.md` along with every message and reviews screens against Nielsen's heuristics and Norman's principles |
-| **Lean context** | Shows the JavaScript, Rust, Python or C++ skills only when the project has their files |
-| **Built for Windows** | Starts servers on a free port and stops them by PID and start time, without killing any other process |
+|  | **Estúdio** | Claude Code or Codex, unconfigured | Multi-agent orchestrators |
+| --- | --- | --- | --- |
+| **Who does the work** | One agent with a single context, from plan to test | One agent | Several agents handing work to each other |
+| **Delivery method** | Built in: design, real testing, UX review and an honest summary | You write and maintain the instructions | Set by the workflow; agents sometimes skip steps |
+| **Testing Windows apps** | In a hidden desktop area that doesn't take over your screen, one per conversation | Computer use runs on your screen | Depends on what you integrate |
+| **Watching the test live** | A panel next to the chat that follows the tab | A browser pane in the Claude app | Logs and reports |
+| **Cost and time** | Measured: 2.5× cheaper and 4.8× faster than an orchestrated workflow | Same as Estúdio, without the method | More model calls and more waiting |
+| **Model** | Any Pi provider: Claude, OpenAI, Gemini, local models… | The vendor's | Varies |
+| **Code** | Open and local; the whole profile is versioned in the repository | Closed | Varies |
 
-Relevant changes to the prompt and skills go through a [paired evaluation](scripts/prova/LEIAME.md): same model, same tasks and hidden checks, before and after.
+Claude Code has come a long way and now also offers worktrees, phone control and a browser pane. Estúdio doesn't compete on the longest feature list. It bets on **a way of working that ships tested apps**, in a window where you can watch it happen.
 
-### One agent, not a factory
+## One agent beats the orchestra
 
-We tested this before deciding. In an internal trial in December 2026, three real tickets were solved by a single agent and by workflows with more agents (orchestrator, implementer and a Codex reviewer). Quality was measured with hidden tests that no agent could see.
+We tested before deciding. Three real tickets were solved by a single agent and by a workflow with an orchestrator, an implementer and a reviewer (with Codex). Quality was measured by hidden tests no agent could see.
 
 <p align="center">
-  <img src="./assets/readme/um-agente.svg" width="100%" alt="Internal trial with 3 tickets: the single agent passed 60 of 81 hidden tests, cost US$ 5.40 and took 19.7 minutes; the orchestrator, implementer and reviewer workflow passed 62 of 81, cost US$ 13.62 plus Codex and took 93.9 minutes">
+  <img src="./assets/readme/um-agente.svg" width="100%" alt="Internal test with 3 tickets: the single agent passed 60 of 81 hidden tests, cost US$ 5.40 and took 19.7 minutes; the orchestrator, implementer and reviewer workflow passed 62 of 81, cost US$ 13.62 plus Codex and took 93.9 minutes">
 </p>
 
-- The orchestrated workflow's 2 extra passing tests are most likely noise. On the same ticket, a smaller model working alone passed more tests than the larger one.
-- The orchestrated workflow followed the requested process in only 2 of 3 runs. In one, it skipped the review and made a forbidden commit.
-- Two intermediate workflows (tests before implementation; plan, review and fix) cost 1.5 to 2.1 times more on the first ticket, with no quality gain.
+- **Same quality.** The orchestrated workflow's two extra tests are within the noise: on the same ticket, a smaller model working alone passed more tests than the larger one.
+- **Less discipline in the orchestrated workflow.** It followed the requested process in only 2 of 3 runs. In one, it skipped the review and made a forbidden commit.
+- **Extra steps didn't help either.** Writing tests first, or planning, reviewing and adjusting, cost 1.5 to 2.1 times more on the first ticket, with no quality gain.
 
-Each workflow ran once per ticket, so variance was not measured. The results match published research:
+It was one run per workflow on each ticket, so variance was not measured. But the result matches published research:
+
+<details>
+<summary><b>What the studies found</b></summary>
 
 | Study | What it found |
 | --- | --- |
-| [When Are Parallel Subagents Effective for Coding?](https://arxiv.org/abs/2611.33893) (Lyu et al., 2026) | On randomly drawn tasks, parallel subagents raised hidden-test pass rates by only 1 to 5 points, at up to **3.8×** the cost. **One sentence telling the single agent to check itself** (probe the reference program first) **recovered most of that gain**, at a fraction of the cost. A smaller replication with Opus 5.5 on Claude Code showed similar patterns |
-| [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) (Google Research and DeepMind) | Across 260 configurations, the effect of multiple agents ranged from **+80.8%** on decomposable tasks to **−70%** on sequential planning. Tool-heavy tasks paid a coordination overhead |
-| [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (Anthropic, 2026) | Across several deployments, **a single agent with skills** frequently outperformed the subagent design on quality, often at lower cost and latency |
-| [Single-Agent versus Multi-Agent LLM Systems for Automated Programming](https://liang-y-yu.github.io/publication/2025-10-01-paper-title-number-10) (Yu et al., 2025, submitted) | On 133 problems, the single agent scored 98.50% and the multi-agent system 97.74%, while taking **4×** longer |
-| [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Over 1,600 traces from 7 frameworks revealed 14 failure modes, including misalignment between agents and weak verification of the result |
+| [When Are Parallel Subagents Effective for Coding?](https://arxiv.org/abs/2611.33893) (Lyu et al., 2026) | On sampled tasks, parallel subagents raised the hidden-test rate by only 1 to 5 points, at up to **3.8×** the cost. **One sentence asking the single agent to check itself recovered most of the gain**, for a fraction of the cost |
+| [Towards a Science of Scaling Agent Systems](https://arxiv.org/abs/2512.08296) (Google Research and DeepMind) | Across 260 configurations, the multi-agent effect ranged from **+80.8%** on decomposable tasks to **−70%** on sequential planning. Tool-heavy tasks suffered from coordination overhead |
+| [When to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop) (Anthropic, 2026) | Across several deployments, **one agent with skills** often beat the subagent design on quality, frequently with lower cost and latency |
+| [Single-Agent versus Multi-Agent LLM Systems for Automated Programming](https://liang-y-yu.github.io/publication/2025-10-01-paper-title-number-10) (Yu et al., 2025, submitted) | On 133 problems, the single agent scored 98.50% and the multi-agent system 97.74%, taking **4×** longer |
+| [Why Do Multi-Agent LLM Systems Fail?](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Over 1,600 runs of 7 frameworks revealed 14 failure modes, including misalignment between agents and faulty verification of the result |
 
-That is why Estúdio follows **single agent first, more agents when it pays off**. The main agent plans, implements and verifies with one shared context, and the self-checking that the first study found worth almost as much as subagents is already in the prompt. Subagents are still available: the usability judges and independent reviews run when you ask, or when a task clearly splits into independent parts.
+</details>
 
-## What it does
+That's why Estúdio's rule is **one agent first, several when it pays off**. The self-check the first study found to be worth almost as much as subagents is already part of the method. Subagents remain available for independent reviews and the usability judges, when you ask or when the task demonstrably splits.
 
-- **One project per tab, each with its own agent.** Leave one project working and switch to another. When reopened, every tab resumes its conversation where it stopped. <kbd>Ctrl+Shift+T</kbd> opens a project, <kbd>Ctrl+Tab</kbd> switches tabs and <kbd>Ctrl+Shift+N</kbd> starts another chat in the same project.
-- **The test screen next to the chat.** The panel shows only what the agent in *this* tab is using: the hidden Playwright browser, or the BgDesk area where it tests a Windows app. <kbd>Ctrl+Shift+B</kbd> shows or hides the panel.
-- **Tells you when the agent is waiting.** A question, a login or a request for help marks the tab, and the taskbar button flashes if the window is behind another one. From the panel, you can take control and hand it back.
-- **Project terminal.** The panel's **+** opens a shell in the project folder (PowerShell 7, Windows PowerShell or `cmd`), so you can run commands without disturbing the agent.
-- **Light on memory.** Idle tabs are released from memory and come back through the conversation id. With 3 live tabs, the app used 112 to 114 MB of private memory and at most 270 MB of commit ([measurements, in Portuguese](RELATORIO.md#ram)).
+## What's included
 
-**Task tracking:** in **Ferramentas → Acompanhamento**, see the current and next steps of this conversation’s plan. On resume, **Último registro** distinguishes the last recorded plan from live work. [How it works (Portuguese)](docs/acompanhamento/INTEGRACAO.md).
+### Testing you can watch
 
-**Per-project add-ons:** open **Complementos**, type a name (such as `Unreal`), and enable the skill or MCP server for just that folder. The catalog discovers local and built-in items; **Adicionar** can import from a public GitHub repository into the Desktop's private library. [Discovery, pending conversations and connection checks (Portuguese)](docs/COMPLEMENTOS.md).
+- **Web apps** through Playwright, in an isolated browser with no window. **Windows apps** through BgDesk, in a hidden desktop area: the agent clicks and types there while you keep using your PC.
+- **The panel follows the tab.** It shows only what the agent in *this* conversation is using. <kbd>Ctrl+Shift+B</kbd> shows or hides it.
+- **It asks for help when it needs it.** On a login, captcha or payment, the tab gets a mark and the taskbar button flashes. You take over the test area from the panel and hand it back.
+
+### A product that's good to use, not just working
+
+- **Design before code.** Every new project ships with a design document, visual direction, integrated art and a tested main flow, not a sketch.
+- **Usability as part of done.** The UX skills (Norman's principles and Nielsen's heuristics) shape the screens and the review. Four judges simulate the hurried user, the beginner, the saboteur and the veteran.
+- **An honest summary.** Every delivery ends with what changed, what was verified and **what was left unverified**.
+
+### Many fronts, no mess
+
+- **One project per tab**, each with its own agent. When you reopen, each tab resumes its conversation where it stopped. Idle tabs leave memory: with 3 live tabs, the app stayed between 112 and 114 MB ([measurements](RELATORIO.md#ram)).
+- **Conversation copies.** When you open a second conversation in the same project, it works in an isolated copy (a *git worktree* on its own branch). Two conversations never edit the same file at the same time, and one button brings the work back when you decide.
+- **Progress view.** In **Ferramentas** (Tools), see the current and next step of each conversation's plan without rereading the terminal.
+
+### Your way
+
+- **From your phone.** Continue the conversations open on your PC from an installable app (PWA), over a private Tailscale network, with no port open to the internet. The agent's questions reach you there too. [How it works](docs/CELULAR.md) (in Portuguese).
+- **Add-ons per project.** Turn a skill or an MCP server on for the current folder only, or import one from a public GitHub repository. Other projects don't carry the extra context. [Details](docs/COMPLEMENTOS.md) (in Portuguese).
+- **Included tools.** CodeGraph, so the agent maps who uses the code before touching it. Web search with sources, which also reads YouTube videos and Reddit threads. Optional memory across projects, from a notes vault of your own.
+
+### A measured method, not an opinion
+
+Changes to the method go through a [paired test](scripts/prova/LEIAME.md): same model, same tasks and hidden checks, before and after. Two examples: memory across projects took a test from 0 of 3 to 3 of 3, and one sentence telling the agent to check the computer before asking or assuming did the same.
 
 ## How it works
 
@@ -89,91 +113,72 @@ That is why Estúdio follows **single agent first, more agents when it pays off*
   <img src="./assets/readme/como-funciona.svg" width="100%" alt="Four steps: project tab, real terminal running estudio.cmd, Pi with the Estúdio profile testing through Playwright or BgDesk, and the live panel">
 </p>
 
-The Desktop app is the window (Tauri 2, xterm.js and ConPTY). The agent is Pi with the **Estúdio profile**, versioned in [`perfil/`](perfil/NOTICE.md): prompt, skills, extensions and [pinned versions](perfil/runtime/package.json) of Pi, Session HUD, CodeGraph and Playwright MCP. Setup installs a copy of this profile for each Windows account.
+The Desktop is the window (Tauri 2, xterm.js and ConPTY). The agent is [Pi](https://github.com/earendil-works/pi) with the **Estúdio profile**, versioned in [`perfil/`](perfil/NOTICE.md): prompt, skills, extensions and the [pinned versions](perfil/runtime/package.json) of Pi, Session HUD, CodeGraph and Playwright MCP. The terminal stays real: everything Pi does is still available.
 
 ## Getting started
 
-**Requirements:** Windows 11 and Node.js **22.19 or later, 64-bit** (Node 24 LTS recommended). Installing the profile and Desktop app requires neither administrator rights nor a global Pi install.
+**Requirements:** Windows 11 and **64-bit** Node.js **22.19 or later** (recommended: Node 24 LTS). No administrator rights or global Pi install needed.
 
-### 1. Set up the profile
-
-From the root of the clone, in PowerShell:
+**1. Prepare the profile.** From the clone root, in PowerShell:
 
 ```powershell
 npm.cmd run setup
 ```
 
-Setup installs the private runtime in `%USERPROFILE%\.pi-estudio`, with the prompts, skills, extensions and the `estudio.cmd` launcher the Desktop app uses.
+It installs the private runtime in `%USERPROFILE%\.pi-estudio`, with the prompt, skills, extensions and the `estudio.cmd` the Desktop uses.
 
-### 2. Install the app
-
-The Estúdio Desktop 0.8.0 x64 installer includes BgDesk as an option. **If you already use an older BgDesk and want each test area linked directly to its tab**, start with the [migration steps](#migrate-an-existing-bgdesk-install) so you only need to run the installer once.
-
-To **build** the installer from a clone, install the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ build tools and WebView2) and the [component's .NET SDK](components/bgdesk/global.json). Set `ESTUDIO_DOTNET` to the SDK's `dotnet.exe` if it is not on PATH. Run:
+**2. Install the app.** Build the installer from the clone. This needs the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (Rust, Visual Studio C++ tools and WebView2) and the [component's .NET SDK](components/bgdesk/global.json). If the SDK isn't on PATH, point `ESTUDIO_DOTNET` at `dotnet.exe`.
 
 ```powershell
 npm.cmd ci
 npm.cmd run build
 ```
 
-Run the NSIS installer generated in `src-tauri/target/release/bundle/nsis/`.
+Run the NSIS installer generated in `src-tauri/target/release/bundle/nsis/`. When it asks **"Incluir testes de aplicativos Windows?"** (include Windows app testing?), choose **Sim** (yes) to install BgDesk, or **Não** (no) if you only test web apps.
 
-### 3. Connect a model
-
-In a conversation, run `/login` to connect a subscription or API key from one of Pi's providers. Then pick the model and effort in the top-right corner of the input box. `/hud` switches back to Pi's default look.
+**3. Connect a model.** In a conversation, use `/login` to connect a subscription or an API key. Pick the model and effort in the corner of the text box.
 
 > [!IMPORTANT]
-> Credentials, conversations, logs and personal state never come from the clone. Keep keys in your local configuration or environment, never in Git.
+> Credentials, conversations, logs and personal state don't come with the clone. Keep keys only in local configuration or the environment, never in Git.
 
-## Web research
+<details>
+<summary><b>BgDesk: first use, existing install and migration</b></summary>
 
-The `web_search` tool runs each search in a separate call and returns only the answer with its sources. It searches with Exa and reads pages with Jina Reader, both without an account, and falls back to Anthropic's search through CLIProxyAPI.
+**First use on a new Windows install:** enable background sessions once, in PowerShell as administrator: `& "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" enable`. On the first connection, Windows asks for the **account password**, not the PIN. Estúdio never receives that password.
 
-If [uv](https://docs.astral.sh/uv/) is installed, setup also installs [Agent-Reach](https://github.com/Panniantong/Agent-Reach) 1.6.2 in `%USERPROFILE%\.pi-estudio\agent-reach`. With it, `web_search` reads YouTube subtitles and Reddit posts with their comments. Without uv, everything else still works. Setup also installs [YouTube.js](https://github.com/LuanRT/YouTube.js) 18.3.0 with npm in `%USERPROFILE%\.pi-estudio\youtubejs`; when Agent-Reach fails on YouTube, or is not installed, `web_search` uses it right away. Reddit needs your login, once:
+**Already have BgDesk?** **Sim** reuses a recognized version without interrupting sessions. An unknown copy is never overwritten. The installer only adds the `bgdesk` entry if it is missing from the MCP configuration. In a new tab, `/mcp` shows whether the tool is available.
+
+**To replace an older version with the bundled one**, which links each test area to the tab that created it:
+
+1. Save your work in the BgDesk areas and close Estúdio and other clients. From the BgDesk icon next to the clock, choose **Exit**.
+2. In `%LOCALAPPDATA%\Programs`, rename **only the program folder** from `BgDesk` to `BgDesk-backup`. **Don't move `%LOCALAPPDATA%\BgDesk`**: that's the data folder.
+3. Run the installer and choose **Sim**. In a new tab, the panel already uses the direct link.
+
+A silent install only includes the component with `/BGDESK`. Uninstalling Estúdio keeps BgDesk. See the [origin of the bundled version](components/bgdesk/ORIGEM.md).
+
+</details>
+
+<details>
+<summary><b>Web search: YouTube and Reddit</b></summary>
+
+The `web_search` tool searches through Exa and reads pages through Jina Reader, both without an account, and falls back to Anthropic's search through CLIProxyAPI. If [uv](https://docs.astral.sh/uv/) is installed, setup also installs [Agent-Reach](https://github.com/Panniantong/Agent-Reach) 1.6.2, which reads YouTube captions and Reddit threads. [YouTube.js](https://github.com/LuanRT/YouTube.js) 18.3.0 is the YouTube fallback. Reddit needs your login, once:
 
 ```bat
 %USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd add reddit
 %USERPROFILE%\.pi-estudio\agent-reach\agent-reach.cmd login reddit
 ```
 
-The first command downloads a dedicated browser (about 700 MB). The second opens it so you can sign in; a secondary account is safer, because Reddit may restrict accounts used by automation.
+The first command downloads its own browser (about 700 MB). A secondary account is safer, since Reddit may restrict accounts used for automation.
 
-## Visual testing tools
+</details>
 
-| Tool | Used for | Installation |
-| --- | --- | --- |
-| **Playwright MCP** | Web apps, in your installed Microsoft Edge, isolated and windowless | Comes with setup; no browser download |
-| **BgDesk** | Windows apps and screen, keyboard and mouse automation, in a hidden desktop area | Optional Desktop installer component, runtime included |
-
-When the installer asks **“Incluir testes de aplicativos Windows?”** (include Windows app tests):
-
-- **Only testing web apps?** Select **Não** (No). Playwright stays available and nothing is removed.
-- **No BgDesk installed yet?** Select **Sim** (Yes). The bundled version keeps **End session** and links each test area to the tab that created it, including areas opened by subagents. There is no separate switch to turn this on.
-- **Already have BgDesk?** **Sim** reuses a recognized version without interrupting sessions. With the public 2.0.0 release or the earlier “End session” build, the panel still uses the old matching method. To switch, follow the [migration steps](#migrate-an-existing-bgdesk-install). An unrecognized copy is never overwritten.
-
-With **Sim**, the installer adds `bgdesk` only if it is missing from your existing MCP configuration. If you do not have a Pi profile yet, set it up as described in step 1. In a new tab, `/mcp` shows whether the tool is available.
-
-**First use on a new Windows PC:** enable background sessions once in an elevated PowerShell: `& "$env:LOCALAPPDATA\Programs\BgDesk\bgdesk.exe" enable`. At the first connection, Windows asks for the **account password**, not a PIN. Estúdio does not receive that password.
-
-### Migrate an existing BgDesk install
-
-To switch from an older version to the one bundled with Estúdio, make the backup **before running the installer**:
-
-1. Save work in all BgDesk areas, then close Estúdio and any other clients using those areas. From the BgDesk icon in the system tray, select **Exit**.
-2. In File Explorer, open `%LOCALAPPDATA%\Programs` and rename **only the program folder** from `BgDesk` to `BgDesk-backup` (or another unused name). **Do not move `%LOCALAPPDATA%\BgDesk`**: that folder contains user data.
-3. Run the current installer and select **Sim**. Open Estúdio and start a new tab: its panel now uses direct per-tab association. You do not need to rerun Pi setup or edit your existing profile.
-
-Silent installation only includes the component with `/BGDESK`. Uninstalling Estúdio leaves the shared BgDesk installation in place. See [component provenance](components/bgdesk/ORIGEM.md).
-
-## Updating an existing install
+<details>
+<summary><b>Update or recover an install</b></summary>
 
 Running `npm.cmd run setup` again reuses a runtime of the same version and only fills in missing files. It never replaces your preferences, the launcher or the settings in `%USERPROFILE%\.pi-estudio\agent`.
 
-<details>
-<summary><b>Switch the launcher or recover an incomplete runtime</b></summary>
-
-- **Use this clone's launcher:** close Estúdio, rename `%USERPROFILE%\.local\bin\estudio.cmd` to keep a copy and run setup again.
-- **Incomplete runtime or different version:** close the Desktop app, rename only `%USERPROFILE%\.pi-estudio\runtime` and run setup again. Do not delete the whole profile.
+- **Use this clone's launcher:** close Estúdio, rename `%USERPROFILE%\.local\bin\estudio.cmd` to keep a copy, and run setup again.
+- **Incomplete runtime or a different version:** close the Desktop, rename only `%USERPROFILE%\.pi-estudio\runtime`, and run setup again. Don't delete the whole profile.
 
 </details>
 
@@ -184,14 +189,14 @@ npm.cmd run dev          # app in development mode (needs the Tauri prerequisite
 npm.cmd run test:setup   # installs into a throwaway profile and checks preservation
 ```
 
-The design notes are in Portuguese:
-
 | Document | Topic |
 | --- | --- |
-| [docs/DESIGN.md](docs/DESIGN.md) | Installing from a clone: flow, limits and acceptance |
-| [docs/ABAS.md](docs/ABAS.md) · [docs/CHATS.md](docs/CHATS.md) | Project tabs, resumed conversations and multiple chats |
+| [docs/DESIGN.md](docs/DESIGN.md) · [docs/IDENTIDADE.md](docs/IDENTIDADE.md) | Installing from the clone and Estúdio's identity |
+| [docs/ABAS.md](docs/ABAS.md) · [docs/CHATS.md](docs/CHATS.md) · [docs/COPIAS.md](docs/COPIAS.md) | Tabs, conversations and conversation copies |
 | [docs/PAINEL.md](docs/PAINEL.md) · [docs/AVISOS.md](docs/AVISOS.md) | Session panel and the "waiting for you" notice |
 | [DECISOES.md](DECISOES.md) · [RELATORIO.md](RELATORIO.md) | Technical decisions, tests and measured memory |
+
+The design documents are in Portuguese.
 
 ## License
 

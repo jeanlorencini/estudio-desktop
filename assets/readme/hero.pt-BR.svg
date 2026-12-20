@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
   <title id="title">Estúdio Desktop</title>
-  <desc id="desc">O terminal do agente Pi e a tela que ele está testando, lado a lado numa janela. À direita, uma miniatura do app: abas de projeto, a conversa no terminal e o painel com o navegador ao vivo.</desc>
+  <desc id="desc">Um agente só, testando o seu app ao vivo, na sua frente. À direita, uma miniatura do app: abas de projeto, a conversa no terminal e o painel com o navegador ao vivo.</desc>
 
   <rect width="1200" height="400" rx="24" fill="#11111b"/>
   <rect x="1" y="1" width="1198" height="398" rx="23" fill="none" stroke="#313244" stroke-width="2"/>
@@ -17,8 +17,8 @@
     <text x="100" y="104" font-family="Cascadia Mono, ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="18" fill="#7f849c">Windows 11 · Tauri 2 · Pi 1.8</text>
 
     <text x="0" y="196" font-family="Segoe UI Variable Display, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="66" font-weight="700" fill="#cdd6f4">Estúdio Desktop</text>
-    <text x="0" y="246" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="27" fill="#a6adc8">O terminal do agente e a tela que ele</text>
-    <text x="0" y="282" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="27" fill="#a6adc8">está testando, lado a lado, numa janela.</text>
+    <text x="0" y="246" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="27" font-weight="600" fill="#cdd6f4">Um agente só, testando o seu app</text>
+    <text x="0" y="282" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="27" fill="#a6adc8">ao vivo, na sua frente.</text>
 
     <g transform="translate(0 316)" font-family="Cascadia Mono, ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="22">
       <rect width="330" height="44" rx="10" fill="#181825" stroke="#313244" stroke-width="2"/>

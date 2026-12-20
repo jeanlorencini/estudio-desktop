@@ -28,7 +28,7 @@ Uma aba por projeto; conversas distintas podem trabalhar em paralelo. As ferrame
 
 ## Brand Commitments
 
-Estúdio, em português. Aproveitar o terminal, a iconografia e a aparência que a pessoa já reconhece. Não reproduzir o MRNote nem converter o Estúdio em IDE.
+Estúdio, em português, com o símbolo `>_▌` e o lema da [identidade](docs/IDENTIDADE.md). Aproveitar o terminal, a iconografia e a aparência que a pessoa já reconhece. Não reproduzir o MRNote nem converter o Estúdio em IDE.
 
 ## Evidence on Hand
 
