@@ -70,6 +70,8 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
   assert(existsSync(join(profile, "extensions", "pesquisa-web-core.ts")));
   assert.match(cmd, /extensions\\celular\.ts/);
   assert(existsSync(join(profile, "extensions", "celular-core.ts")));
+  assert.match(cmd, /extensions\\identidade\.ts/);
+  assert(existsSync(join(profile, "extensions", "identidade-core.ts")));
   assert.match(cmd, /^set "PI_SKIP_VERSION_CHECK=1"$/m);
   assert.match(cmd, /--append-system-prompt "%ESTUDIO%\\prompt\.md" %EXTRA%/);
   assert.doesNotMatch(cmd, /@@|rate-limit-retry|^\s+--model /m);
