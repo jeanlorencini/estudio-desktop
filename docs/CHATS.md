@@ -39,5 +39,5 @@ Com isso, abrir vários chats custa o mesmo que abrir várias abas: cada estúdi
 
 ## Riscos aceitos
 
-- **Dois chats do mesmo projeto podem mexer nos mesmos arquivos ao mesmo tempo.** É o mesmo que dois terminais na mesma pasta, e o Jean pediu esse uso.
+- **Dois chats do mesmo projeto podem mexer nos mesmos arquivos ao mesmo tempo.** É o mesmo que dois terminais na mesma pasta, e o Jean pediu esse uso. Desde 2026-12-20, num projeto com Git, o segundo chat aberto ao mesmo tempo nasce numa cópia própria ([COPIAS.md](COPIAS.md)); sem Git, o risco continua, com o aviso de outra sessão.
 - **`/resume`, dentro do pi, para uma conversa já aberta em outro chat** deixa dois estúdios gravando nela. O seletor do app nunca abre o mesmo id duas vezes.

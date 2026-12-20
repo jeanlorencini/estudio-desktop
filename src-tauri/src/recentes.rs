@@ -130,6 +130,11 @@ pub struct ChatInfo {
     pub id: String,
     pub title: Option<String>,
     pub last_ms: u64,
+    /// Conversa de uma cópia (docs/COPIAS.md): a pasta onde ela trabalha e o ramo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// Id da conversa pelo nome do arquivo do pi (`<data>_<id>.jsonl`).
@@ -173,7 +178,7 @@ fn chats_in(dir: &Path, limit: usize) -> Vec<ChatInfo> {
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.2));
     files.truncate(limit);
-    files.into_iter().map(|(p, id, last_ms)| ChatInfo { title: conversation_title(&p), id, last_ms }).collect()
+    files.into_iter().map(|(p, id, last_ms)| ChatInfo { title: conversation_title(&p), id, last_ms, folder: None, branch: None }).collect()
 }
 
 pub fn info(folder: &str) -> RecentInfo {

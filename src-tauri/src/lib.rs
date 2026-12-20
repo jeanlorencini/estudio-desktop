@@ -5,6 +5,7 @@ mod bgdesk;
 mod catalog;
 mod celular;
 mod config;
+mod copias;
 mod fontes;
 mod panel_native;
 mod procs;
@@ -69,6 +70,8 @@ struct AppState {
     opening_viewer: AtomicBool,
     /// Hub do celular (docs/CELULAR.md); None se nenhuma porta local estiver livre.
     celular: Option<Arc<celular::Hub>>,
+    /// Cópias das conversas (docs/COPIAS.md).
+    copias: Arc<copias::Copias>,
 }
 
 /// Segunda barreira (a primeira é o ACL do app): só a interface local chama os comandos.
@@ -408,9 +411,106 @@ fn recent_list(webview: Webview, state: State<'_, AppState>) -> Result<Vec<recen
 
 /// Conversas do projeto para o seletor de conversas (64 KB do começo e do fim de cada arquivo).
 #[tauri::command(async)]
-fn chat_list(webview: Webview, folder: String) -> Result<Vec<recentes::ChatInfo>, String> {
+fn chat_list(webview: Webview, state: State<'_, AppState>, folder: String) -> Result<Vec<recentes::ChatInfo>, String> {
     ensure_ui(&webview)?;
-    Ok(recentes::chats(&folder, 40))
+    // As conversas das cópias ficam gravadas junto de cada cópia; o seletor mostra todas do projeto.
+    let mut list = recentes::chats(&folder, 40);
+    for c in state.copias.do_projeto(&folder) {
+        list.extend(recentes::chats(&c.pasta, 40).into_iter().map(|i| recentes::ChatInfo {
+            folder: Some(c.pasta.clone()),
+            branch: Some(c.ramo.clone()),
+            ..i
+        }));
+    }
+    list.sort_by_key(|c| std::cmp::Reverse(c.last_ms));
+    list.truncate(40);
+    Ok(list)
+}
+
+// ---- cópias das conversas (docs/COPIAS.md)
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| "Não consegui concluir a operação da cópia.".to_string())?
+}
+
+#[tauri::command]
+async fn copia_precisa(webview: Webview, app: AppHandle, folder: String, live: bool) -> Result<bool, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || Ok(c.precisa(&folder, live))).await
+}
+
+#[tauri::command]
+async fn copia_criar(webview: Webview, app: AppHandle, folder: String) -> Result<copias::Pronta, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || c.criar(&folder)).await
+}
+
+/// Antes de abrir uma conversa numa cópia: `cwd` conhecido (do seletor) ou procurado pelo id da conversa.
+#[tauri::command]
+async fn copia_preparar(webview: Webview, app: AppHandle, folder: String, cwd: Option<String>, session: Option<String>) -> Result<Option<copias::Pronta>, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || {
+        let pasta = match cwd {
+            Some(p) => Some(p),
+            None => session.filter(|s| pty::valid_session_id(s)).and_then(|s| c.da_conversa(&folder, &s)).map(|x| x.pasta),
+        };
+        pasta.map(|p| c.preparar(&p)).transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn copia_script(webview: Webview, app: AppHandle, cwd: String) -> Result<Option<String>, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || c.repetir_script(&cwd)).await
+}
+
+#[tauri::command]
+async fn copia_estado(webview: Webview, app: AppHandle, cwd: String) -> Result<copias::Estado, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || c.estado(&cwd)).await
+}
+
+#[tauri::command]
+async fn copia_info(webview: Webview, app: AppHandle, folder: String) -> Result<copias::Info, String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || Ok(c.info(&folder))).await
+}
+
+#[tauri::command]
+async fn copia_ajustes(webview: Webview, app: AppHandle, folder: String, ajustes: copias::Ajustes) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || c.salvar_ajustes(&folder, ajustes)).await
+}
+
+#[tauri::command]
+async fn copia_remover(webview: Webview, app: AppHandle, cwd: String, apagar: bool, forcar: bool) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let c = app.state::<AppState>().copias.clone();
+    blocking(move || if apagar { c.apagar(&cwd, forcar) } else { c.recolher(&cwd, forcar) }).await
+}
+
+#[tauri::command]
+async fn copia_git_init(webview: Webview, folder: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    blocking(move || copias::iniciar_git(&folder)).await
+}
+
+#[tauri::command]
+fn open_folder(webview: Webview, folder: String) -> Result<(), String> {
+    ensure_ui(&webview)?;
+    let p = std::path::Path::new(&folder);
+    if !p.is_absolute() || !p.is_dir() {
+        return Err("A pasta não existe mais.".into());
+    }
+    std::process::Command::new("explorer.exe").arg(p).spawn().map(drop).map_err(|_| "Não consegui abrir a pasta.".to_string())
 }
 
 /// Libera a trava do seletor de pasta mesmo se o diálogo falhar.
@@ -580,6 +680,7 @@ fn pty_start(
     app: AppHandle,
     tab: String,
     folder: String,
+    project: Option<String>,
     generation: u64,
     session: Option<String>,
     cols: u16,
@@ -587,10 +688,21 @@ fn pty_start(
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     ensure_ui(&webview)?;
-    let project = std::path::Path::new(&folder);
-    if !project.is_absolute() || !project.is_dir() {
+    let cwd = std::path::Path::new(&folder);
+    if !cwd.is_absolute() || !cwd.is_dir() {
         return Err("A pasta do projeto não está disponível. Abra uma pasta válida.".into());
     }
+    // Numa cópia, só vale a cópia registrada deste projeto: os complementos continuam do projeto.
+    let copia = app.state::<AppState>().copias.da_pasta(&folder);
+    let project = match (&copia, project) {
+        (Some(c), _) => c.projeto.clone(),
+        (None, Some(p)) if config::same_folder(&p, &folder) => p,
+        (None, Some(_)) => return Err("Esta cópia da conversa não está mais registrada.".into()),
+        (None, None) => folder.clone(),
+    };
+    let copia_env = copia.as_ref().map(|c| {
+        serde_json::json!({ "pasta": c.pasta, "projeto": c.projeto, "ramo": c.ramo, "base": c.base, "baseSha": c.base_sha }).to_string()
+    });
     let (preload, store) = catalog::pi_paths(&app)?;
     let state = app.state::<AppState>();
     // Encerra a sessão anterior desta aba fora desta thread (fechar o ConPTY pode demorar).
@@ -615,6 +727,8 @@ fn pty_start(
     let session = pty::spawn(
         generation,
         &folder,
+        &project,
+        copia_env.as_deref(),
         session.as_deref(),
         new_id,
         cols,
@@ -669,11 +783,16 @@ fn pty_start(
         }
     }
     state.fontes.set_root(&tab, session.pid, generation, browser_note, Some(bgdesk_session));
+    if copia.is_some() {
+        state.copias.abrir(&tab, &folder);
+    } else {
+        state.copias.fechar(&tab);
+    }
     if let Some(old) = state.ptys.lock().unwrap().insert(tab, session) {
         end_session(old);
     }
     let mut cfg = state.config.lock().unwrap();
-    cfg.data.touch_recent(&folder, now_ms());
+    cfg.data.touch_recent(&project, now_ms()); // a pasta do projeto, nunca a cópia da conversa
     cfg.save();
     Ok(())
 }
@@ -708,6 +827,7 @@ fn pty_close(webview: Webview, app: AppHandle, tab: String) -> Result<(), String
     ensure_ui(&webview)?;
     let state = app.state::<AppState>();
     state.fontes.remove_root(&tab);
+    state.copias.fechar(&tab);
     if let Some(h) = &state.celular {
         h.fechar_aba(&tab);
     }
@@ -1126,12 +1246,30 @@ pub fn run() {
             close_ack,
             close_cancel,
             app_exit,
-            open_url
+            open_url,
+            open_folder,
+            copia_precisa,
+            copia_criar,
+            copia_preparar,
+            copia_script,
+            copia_estado,
+            copia_info,
+            copia_ajustes,
+            copia_remover,
+            copia_git_init
         ])
         .setup(|app| {
             let profile = profile_dir();
             let config_dir = profile.clone().or_else(|| app.path().app_config_dir().ok());
             let addons = Mutex::new(addons::Library::new(config_dir.clone()));
+            let copias = Arc::new(copias::Copias::new(config_dir.clone()));
+            // Limpeza das cópias paradas, ao abrir e a cada 15 min (docs/COPIAS.md).
+            let sweep = copias.clone();
+            std::thread::Builder::new().name("copias".into()).spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(60));
+                sweep.varrer();
+                std::thread::sleep(Duration::from_secs(14 * 60));
+            })?;
             let store = ConfigStore::load(config_dir);
             let playwright_config = store.dir().and_then(|d| write_playwright_config(&d));
             let webview_dir = profile.map(|p| p.join("WebView2"));
@@ -1152,6 +1290,7 @@ pub fn run() {
                 close_ack: AtomicBool::new(false),
                 opening_viewer: AtomicBool::new(false),
                 celular: hub.clone(),
+                copias,
             });
             // O Tailscale Serve aponta para a porta do hub; se ela mudou (outra estava ocupada), aponta de novo.
             if let Some(h) = hub.filter(|h| h.porta != celular::PORTA_PREFERIDA) {

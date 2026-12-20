@@ -7,7 +7,7 @@
     "setup": "node scripts/setup.mjs",
     "test:setup": "node --test scripts/setup.test.mjs",
     "test:trilha": "node --test scripts/prova/trail.test.cjs",
-    "test:complementos": "node --test scripts/prova/inventory.test.cjs scripts/prova/policy.test.cjs scripts/prova/github.test.cjs scripts/prova/private-npm.test.cjs scripts/prova/bridge.test.cjs scripts/prova/session-ack.test.cjs",
+    "test:complementos": "node --test scripts/prova/inventory.test.cjs scripts/prova/policy.test.cjs scripts/prova/github.test.cjs scripts/prova/private-npm.test.cjs scripts/prova/bridge.test.cjs scripts/prova/session-ack.test.cjs scripts/prova/copia.test.mjs",
     "dev": "tauri dev",
     "bgdesk:prepare": "node scripts/prepare-bgdesk.mjs",
     "build": "npm run bgdesk:prepare && tauri build",

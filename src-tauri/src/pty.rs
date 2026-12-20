@@ -270,11 +270,14 @@ fn random_token() -> String {
 /// Inicia o estúdio na pasta: `--session <id>` para voltar à conversa exata; com `new_id`,
 /// `--session-id <id>` (abre a conversa com esse id ou cria uma nova com ele, docs/CHATS.md);
 /// sem id, `-c` (a última conversa da pasta). `on_data` recebe a saída bruta; `on_report` os relatórios do pi;
-/// `on_exit` o código de saída.
+/// `on_exit` o código de saída. Numa cópia da conversa (docs/COPIAS.md), `folder` é a cópia, `project`
+/// a pasta do projeto (dona dos complementos) e `copia` o JSON que a ponte lê em ESTUDIO_COPIA.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn(
     generation: u64,
     folder: &str,
+    project: &str,
+    copia: Option<&str>,
     session: Option<&str>,
     new_id: bool,
     cols: u16,
@@ -302,7 +305,11 @@ pub fn spawn(
         }
         None => cmd.arg("-c"),
     }
-    addon_env(&mut cmd, Path::new(folder), preload, addon_store)?;
+    addon_env(&mut cmd, Path::new(project), preload, addon_store)?;
+    match copia {
+        Some(c) => cmd.env("ESTUDIO_COPIA", c),
+        None => cmd.env_remove("ESTUDIO_COPIA"),
+    }
     cmd.cwd(folder);
     // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
     // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.

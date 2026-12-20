@@ -1,0 +1,69 @@
+/* Cópias das conversas (docs/COPIAS.md): mesmo desenho do painel Complementos. */
+#copias-dialog {
+  --copias-inset: clamp(12px, 2.6vw, 22px);
+  width: min(680px, calc(100% - 32px)); max-height: min(640px, calc(100% - 32px));
+  max-width: none; margin: auto; padding: 0; overflow: hidden;
+  border: 1px solid var(--surface1); border-radius: 12px;
+  background: var(--base); color: var(--text); color-scheme: dark; font: inherit;
+  box-shadow: 0 18px 65px #09091288; user-select: text;
+}
+#copias-dialog[open] { display: flex; flex-direction: column; }
+#copias-dialog::backdrop { background: rgb(10 10 18 / 72%); }
+#copias-dialog[aria-busy=true] { cursor: progress; }
+#copias-dialog :is(h2, h3, p, ul) { margin: 0; }
+#copias-dialog h2 { font-size: 21px; line-height: 1.25; font-weight: 630; letter-spacing: -.025em; }
+#copias-dialog h3 { margin-top: 6px; font-size: 14px; font-weight: 600; }
+#copias-dialog ul { padding: 0; list-style: none; }
+#copias-dialog :is(.primary, .secondary) { min-height: 31px; height: auto; padding: 5px 12px; border-radius: 6px; }
+#copias-dialog :is(button, summary, input, textarea):focus-visible { outline: 2px solid var(--mauve); outline-offset: 2px; }
+#copias-dialog svg { display: block; width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#copias-dialog code, #copias-path { font-family: Consolas, ui-monospace, monospace; }
+#copias-dialog .copias-note code { white-space: nowrap; }
+#copias-dialog textarea { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--surface1); border-radius: 6px; background: var(--mantle); color: var(--text); font: 12px/1.45 Consolas, ui-monospace, monospace; resize: vertical; }
+.copias-head, .copias-project, .copias-actions, .copias-item-head { display: flex; align-items: center; gap: 8px; }
+.copias-head { flex: none; justify-content: space-between; gap: 14px; padding: 15px var(--copias-inset) 8px; background: var(--mantle); }
+.copias-eyebrow { margin-bottom: 3px !important; color: var(--subtext0); font-size: 10px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+.copias-icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--subtext0); cursor: pointer; }
+.copias-icon-btn:hover { background: var(--surface0); color: var(--text); }
+.copias-project { flex: none; min-width: 0; gap: 5px; padding: 0 var(--copias-inset) 12px; border-bottom: 1px solid var(--surface0); background: var(--mantle); color: var(--subtext0); font-size: 12px; }
+.copias-project svg { color: var(--mauve); margin-right: 2px; }
+.copias-project strong { color: var(--text); }
+#copias-path { min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--overlay0); }
+#copias-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px var(--copias-inset) 16px; scrollbar-width: thin; scrollbar-color: var(--surface1) transparent; }
+#copias-scroll > section { display: flex; flex-direction: column; gap: 10px; }
+.copias-actions { flex-wrap: wrap; }
+.copias-note { color: var(--subtext0); font-size: 12px; }
+.copias-note strong { color: var(--text); font-weight: 600; }
+.copias-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.copias-check input { width: 16px; height: 16px; accent-color: var(--mauve); }
+.copias-item { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid var(--surface0); border-radius: 8px; background: var(--mantle); }
+.copias-item + .copias-item { margin-top: 8px; }
+.copias-item-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copias-state { flex: none; font-size: 11px; color: var(--overlay0); }
+.copias-state[data-state="open"] { color: var(--mauve); }
+.copias-state[data-state="disk"] { color: var(--green); }
+.copias-meta { font-size: 12px; color: var(--subtext0); overflow-wrap: anywhere; }
+.copias-problem { font-size: 12px; color: var(--red); overflow-wrap: anywhere; white-space: pre-wrap; }
+#copias-scripts summary { cursor: pointer; font-weight: 600; }
+.copias-scripts-body { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.copias-scripts-body label { margin-top: 4px; font-size: 12px; font-weight: 600; }
+.copias-foot { margin-top: 4px !important; }
+#copias-dialog .copias-feedback:not(:empty) { flex: none; max-height: 18vh; overflow-y: auto; padding: 7px var(--copias-inset); border-top: 1px solid var(--surface1); background: var(--mantle); overflow-wrap: anywhere; font-size: 12px; }
+#copias-error { color: var(--red); }
+
+/* Barra da conversa numa cópia: o ramo e o caminho de volta. */
+#copy-bar { display: flex; align-items: center; gap: 2px; min-width: 0; margin-left: 4px; padding-left: 6px; border-left: 1px solid var(--surface0); }
+#copy-bar[hidden] { display: none; }
+#copy-badge { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 150px; padding: 0 4px; color: var(--green); font-size: 12px; }
+#copy-badge svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; }
+#copy-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#copy-bring:not(:disabled) { color: var(--text); }
+#copy-bring:disabled { cursor: default; opacity: .55; }
+#copy-more .chev { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#copy-more[aria-expanded="true"] { background: var(--surface0); color: var(--text); }
+#copy-menu { position: fixed; z-index: 40; width: 260px; padding: 6px; border: 1px solid var(--surface1); border-radius: 10px; background: var(--mantle); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.chat-item .mi-tag { flex: none; padding: 0 5px; border: 1px solid var(--surface1); border-radius: 4px; color: var(--green); font-size: 10px; }
+@media (max-width: 900px) {
+  #copy-badge { display: none; }
+  #copy-bring { padding-inline: 6px; }
+}

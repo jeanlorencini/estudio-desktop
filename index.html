@@ -6,6 +6,7 @@
     <title>Estúdio</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/addons.css" />
+    <link rel="stylesheet" href="/src/copias.css" />
   </head>
   <body>
     <header id="topbar">
@@ -22,6 +23,13 @@
         <button id="new-chat" class="bar-btn icon-btn" title="Novo chat neste projeto (Ctrl+Shift+N)" aria-label="Novo chat neste projeto">
           <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-chat-new" /></svg>
         </button>
+        <div id="copy-bar" hidden>
+          <span id="copy-badge"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-branch" /></svg><span id="copy-branch"></span></span>
+          <button id="copy-bring" class="bar-btn" type="button">Trazer para o projeto</button>
+          <button id="copy-more" class="bar-btn icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="copy-menu" aria-label="Mais ações da cópia" title="Mais ações da cópia">
+            <svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" /></svg>
+          </button>
+        </div>
       </div>
       <div id="attention-live" role="status" aria-live="polite">
         <button id="attention" class="bar-btn" hidden>
@@ -56,6 +64,7 @@
             <p id="overlay-text"></p>
             <div class="actions">
               <button id="overlay-retry" class="primary" hidden>Tentar de novo</button>
+              <button id="overlay-anyway" class="secondary" hidden>Abrir assim mesmo</button>
               <button id="overlay-close" class="secondary" hidden>Fechar a aba</button>
             </div>
           </div>
@@ -194,10 +203,18 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-chat-new" /></svg>
         <span class="mi-name">Novo chat</span><kbd>Ctrl+Shift+N</kbd>
       </button>
+      <button class="menu-item new-copy-item" role="menuitem">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-branch" /></svg>
+        <span class="mi-name">Nova conversa em cópia</span><span class="mi-when">cópia isolada do projeto</span>
+      </button>
       <div class="recent-list">
         <h3 id="chat-menu-title">Conversas</h3>
         <div class="chat-items"></div>
       </div>
+      <button class="menu-item copies-item" role="menuitem">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-branch" /></svg>
+        <span class="mi-name">Cópias das conversas…</span>
+      </button>
       <p class="chat-note">Trocar de chat não interrompe o anterior. Chats parados em segundo plano são fechados sozinhos para liberar memória; a conversa continua aqui.</p>
     </div>
 
@@ -222,11 +239,19 @@
       <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="m4 5 2.5 3L4 11m4.5 0H12" /></symbol>
       <symbol id="i-screen" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="9" rx="1.2" /><path d="M6 14h4" /></symbol>
       <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z" /></symbol>
+      <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 2.5-2 3.2-5.6 4.4" /></symbol>
       <symbol id="i-chat-new" viewBox="0 0 16 16"><path d="M13.5 8v3H7l-3 2.5V11H2.5V3.5H8" /><path d="M12 1.5v5M9.5 4h5" /></symbol>
       <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.5 10.2A5 5 0 0 1 5.8 3.5a5 5 0 1 0 6.7 6.7z" /></symbol>
     </svg>
 
     <dialog id="addons-dialog" aria-labelledby="addons-title" aria-describedby="addons-target"></dialog>
+    <dialog id="copias-dialog" aria-labelledby="copias-title"></dialog>
+    <div id="copy-menu" role="menu" aria-label="Ações da cópia" hidden>
+      <button class="menu-item" role="menuitem" data-act="update"><span class="mi-name">Atualizar com o projeto</span></button>
+      <button class="menu-item" role="menuitem" data-act="pr"><span class="mi-name">Criar PR no GitHub</span></button>
+      <button class="menu-item" role="menuitem" data-act="folder"><span class="mi-name">Abrir a pasta da cópia</span></button>
+      <button class="menu-item" role="menuitem" data-act="panel"><span class="mi-name">Cópias das conversas…</span></button>
+    </div>
     <dialog id="celular-dialog" aria-labelledby="celular-title">
       <header><h2 id="celular-title">Celular</h2><button class="bar-btn icon-btn" data-acao="fechar" aria-label="Fechar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button></header>
       <div class="cel-corpo"></div>

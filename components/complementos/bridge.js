@@ -285,7 +285,8 @@ export function bindFolders(pi, launch, policy) {
 export default async function desktopBridge(pi) {
   if (!scope) return; // Inclusive um -e reaproveitado fora de uma aba do Desktop.
   if (scope.openPlan) localRequire('./trail.cjs').bindPlan(pi, scope.openPlan, ctx =>
-    physical(ctx.cwd) === key(scope.folder) && physical(ctx.sessionManager.getCwd()) === key(scope.folder));
+    physical(ctx.cwd) === key(scope.workdir) && physical(ctx.sessionManager.getCwd()) === key(scope.workdir));
+  if (scope.copy) try { (await import('./copia.js')).bindCopy(pi, scope.copy); } catch { /* Sem o aviso e o commit, a cópia segue isolada. */ }
   try {
     const policy = localRequire('./policy.cjs');
     // Mesma compilação do Pi para cliente, transporte e config (inclusive instanceof em 401/OAuth).

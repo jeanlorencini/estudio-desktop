@@ -51,6 +51,16 @@
     "allow-close-ack",
     "allow-close-cancel",
     "allow-app-exit",
-    "allow-open-url"
+    "allow-open-url",
+    "allow-open-folder",
+    "allow-copia-precisa",
+    "allow-copia-criar",
+    "allow-copia-preparar",
+    "allow-copia-script",
+    "allow-copia-estado",
+    "allow-copia-info",
+    "allow-copia-ajustes",
+    "allow-copia-remover",
+    "allow-copia-git-init"
   ]
 }

@@ -9,6 +9,7 @@ import { createProjectTerminal } from "./project-terminal.js";
 import { acceptPlan, createTrailView } from "./trail.js";
 import { createAddons, recordAddonAck, recordAddonCatalog, addonFeedback } from "./addons.js";
 import { initCelular } from "./celular-pc.js";
+import { createCopias } from "./copias.js";
 
 // ------------------------------------------------------------------ terminal
 // Mesmo visual do Windows Terminal do usuário: Hack Nerd Font Mono 12 pt (16 px),
@@ -91,7 +92,7 @@ function chatName(t) {
 }
 // "projeto · chat" quando o projeto tem mais de um chat aberto.
 function unitLabel(t) {
-  const name = baseName(t.folder);
+  const name = baseName(t.project.folder);
   return chatsOf(t.project).length > 1 ? `${name} · ${chatName(t)}` : name;
 }
 
@@ -122,7 +123,8 @@ function emptySnap(tab) {
   return { tab: tab?.id ?? "", generation: tab?.gen ?? 0, session: false, sources: [], bgdesk: "off", control: null, problem: null, extra: [] };
 }
 
-function makeTab(project, sessionId = null) {
+// `copy`: a cópia da conversa (docs/COPIAS.md). O Pi roda nela; os complementos continuam do projeto.
+function makeTab(project, sessionId = null, copy = null) {
   const el = document.createElement("div");
   el.className = "term-pane";
   el.hidden = true;
@@ -130,7 +132,12 @@ function makeTab(project, sessionId = null) {
   const tab = {
     id: `t${nextTabId++}`,
     project,
-    folder: project.folder,
+    folder: copy?.pasta ?? project.folder,
+    copy,
+    copyState: null,
+    preparing: false, // criando ou recriando a cópia
+    copyError: null, // a cópia pedida não pôde ser criada
+    setupFailed: null, // saída do script "depois de criar" que falhou
     sessionId,
     // Só uma confirmação desta PTY pode descartar as mudanças até a revisão que ela leu.
     addonChanges: [], addonAck: null, addonKeep: false,
@@ -441,10 +448,12 @@ async function startSession(tab, { resume = false } = {}) {
     }
   }, 60_000);
   renderAll();
+  if (!(await prepareCopy(tab, my))) return;
   try {
     await invoke("pty_start", {
       tab: tab.id,
       folder: tab.folder,
+      project: tab.project.folder,
       generation: my,
       session: tab.sessionId ?? null,
       cols: tab.term.cols,
@@ -462,6 +471,44 @@ async function startSession(tab, { resume = false } = {}) {
     tab.error = msg;
   }
   renderAll();
+}
+
+// Conversa numa cópia: a pasta recolhida volta antes de o Pi abrir. Uma conversa gravada sem cópia
+// conhecida (aba restaurada, seletor) é procurada nas cópias do projeto pelo id.
+async function prepareCopy(tab, my) {
+  if (!tab.copy && !tab.sessionId) return true;
+  const slow = !!tab.copy;
+  if (slow) { tab.preparing = true; renderOverlay(); }
+  let r;
+  try {
+    r = await invoke("copia_preparar", { folder: tab.project.folder, cwd: tab.copy?.pasta ?? null, session: tab.copy ? null : tab.sessionId });
+  } catch (err) {
+    if (my !== tab.gen) return false;
+    Object.assign(tab, { preparing: false, starting: false, error: String(err) });
+    renderAll();
+    return false;
+  }
+  if (my !== tab.gen) return false;
+  tab.preparing = false;
+  if (r) {
+    tab.copy = r.copia;
+    tab.folder = r.copia.pasta;
+    refreshCopy(tab);
+    if (r.scriptFalhou) {
+      Object.assign(tab, { starting: false, setupFailed: r.scriptFalhou });
+      renderAll();
+      return false;
+    }
+  }
+  return true;
+}
+
+async function refreshCopy(tab) {
+  if (!tab?.copy) return;
+  const s = await invoke("copia_estado", { cwd: tab.copy.pasta }).catch(() => null);
+  if (!tabs.includes(tab)) return;
+  tab.copyState = s;
+  if (tab === active) renderChatBar();
 }
 
 // Enter depois do fim, ou "Tentar de novo": ação do usuário, então a contagem de quedas recomeça.
@@ -551,6 +598,11 @@ listen("pty-status", ({ payload }) => {
     }
   }
   if (state === "working") { tab.draft = false; tab.addonKeep = false; }
+  else if (tab.copy && tab.piState === "working") {
+    // O turno vira commit na cópia logo depois (copia.js, agent_settled).
+    refreshCopy(tab);
+    setTimeout(() => refreshCopy(tab), 2500);
+  }
   // Começar outro turno não torna atual a etapa de um turno encerrado.
   if (tab.trail && !["working", "blocked"].includes(state)) tab.trail.live = false;
   // Esperando uma decisão: o tipo (question | permission | auth) e a pergunta vêm do pi (docs/AVISOS.md).
@@ -853,13 +905,19 @@ function renderOverlay() {
   const ov = $("tab-overlay");
   const t = active;
   let state = null;
-  if (t?.missing) state = ["A pasta não existe mais", t.folder, false, false, true];
+  if (t?.copyError) state = ["Não consegui criar a cópia", t.copyError, false, true, true, "Abrir na pasta do projeto"];
+  else if (t?.setupFailed && !t.running) state = ["O script depois de criar a cópia falhou", t.setupFailed, false, true, true, "Abrir assim mesmo"];
+  else if (t?.preparing) state = ["Preparando a cópia da conversa…", `${baseName(t.project.folder)}${t.copy?.ramo ? ` · ${t.copy.ramo}` : ""}`, true, false, false];
+  else if (t?.missing) state = ["A pasta não existe mais", t.folder, false, false, true];
   else if (t?.error && !t.running) state = ["Não consegui abrir o estúdio", t.error, false, true, true];
   else if (t?.crashed && !t.running) state = ["O estúdio desta aba caiu", `Ele caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho para não repetir o erro sem fim.`, false, true, true];
   else if (t?.starting && t.resumeAt) state = ["Continuando a conversa…", `${baseName(t.folder)} · ${chatName(t)}`, true, false, false];
   ov.hidden = !state;
   if (!state) return;
-  const [title, text, spin, retry, close] = state;
+  const [title, text, spin, retry, close, anyway] = state;
+  $("overlay-anyway").hidden = !anyway;
+  if (anyway) $("overlay-anyway").textContent = anyway;
+  $("overlay-close").textContent = anyway ? "Cancelar" : "Fechar a aba";
   ov.classList.toggle("light", spin);
   $("overlay-title").textContent = title;
   $("overlay-text").textContent = text;
@@ -964,7 +1022,8 @@ function activate(tab) {
   ps = tab.panel;
   snap = tab.snap;
   invoke("panel_set_active", { tab: tab.id }).catch(() => {});
-  setBaseTitle(`${baseName(tab.folder)} — Estúdio`);
+  setBaseTitle(`${baseName(tab.project.folder)} — Estúdio`);
+  if (tab.copy) refreshCopy(tab);
   if (tab.term) {
     attachWebgl(tab);
     tab.fit.fit();
@@ -1007,21 +1066,62 @@ function openProject(folder) {
 // ---- chats do projeto (docs/CHATS.md)
 // Chat novo: o id nasce aqui e o estúdio abre com --session-id <id> (o arquivo só aparece depois
 // da primeira mensagem). O chat anterior continua rodando; parado, é solto pela varredura.
-function newChat(project = active?.project) {
+// Numa cópia (docs/COPIAS.md) quando pedido, ou sozinho quando outra conversa do projeto já está aberta.
+async function newChat(project = active?.project, { copy = false } = {}) {
   if (!project || project.current?.missing) return;
   closeChatMenu();
+  const live = chatsOf(project).some((t) => !t.copy && (t.running || t.starting));
+  const want = copy || (await invoke("copia_precisa", { folder: project.folder, live }).catch(() => false));
+  if (!projects.includes(project)) return;
   const tab = makeTab(project, crypto.randomUUID());
   tabs.push(tab);
   activate(tab);
+  if (want) createCopy(tab, { asked: copy });
+  else startSession(tab);
+}
+
+async function createCopy(tab, { asked }) {
+  Object.assign(tab, { preparing: true, copyError: null, setupFailed: null });
+  renderAll();
+  let r;
+  try {
+    r = await invoke("copia_criar", { folder: tab.project.folder });
+  } catch (err) {
+    if (!tabs.includes(tab)) return;
+    tab.preparing = false;
+    // A automática que falha (disco, ramo sem commit) segue na pasta do projeto, como antes.
+    if (asked) { tab.copyError = String(err); renderAll(); } else startSession(tab);
+    return;
+  }
+  if (!tabs.includes(tab)) return invoke("copia_remover", { cwd: r.copia.pasta, apagar: true, forcar: true }).catch(() => {});
+  Object.assign(tab, { preparing: false, copy: r.copia, folder: r.copia.pasta, fresh: true });
+  if (r.scriptFalhou) { tab.setupFailed = r.scriptFalhou; renderAll(); return; }
   startSession(tab);
 }
 
+// "Cancelar" na cópia que não abriu: volta a outro chat do projeto, e a cópia nova e vazia sai.
+function cancelCopyTab(tab) {
+  const p = tab.project;
+  const copy = tab.fresh ? tab.copy : null;
+  const other = chatsOf(p).find((t) => t !== tab);
+  if (other) activate(other);
+  else {
+    const t = makeTab(p, null);
+    tabs.push(t);
+    activate(t);
+    startSession(t);
+  }
+  dropUnit(tab);
+  if (copy) invoke("copia_remover", { cwd: copy.pasta, apagar: true, forcar: true }).catch(() => {});
+  renderAll();
+}
+
 // Abre uma conversa do seletor: a unidade dela, se estiver aberta; senão volta à conversa.
-function openChat(project, sessionId) {
+function openChat(project, sessionId, copyFolder = null) {
   closeChatMenu();
   const open = chatsOf(project).find((t) => t.sessionId === sessionId);
   if (open) return activate(open);
-  const tab = makeTab(project, sessionId);
+  const tab = makeTab(project, sessionId, copyFolder ? { pasta: copyFolder } : null);
   tab.released = true; // activate liga o estúdio na mesma conversa
   tabs.push(tab);
   activate(tab);
@@ -1229,6 +1329,7 @@ function renderChatBar() {
   btn.title = [`Conversa: ${name}`, hint, "Conversas deste projeto (Ctrl+Shift+E)"].filter(Boolean).join("\n");
   btn.setAttribute("aria-label", `Conversa: ${name}${hint ? `. ${hint}` : ""}. Trocar de conversa`);
   $("new-chat").disabled = !!active.missing;
+  renderCopyBar();
   if (chatMenuProject) renderChatMenu(); // estados ao vivo na lista aberta (só redesenha se mudou)
 }
 
@@ -1280,8 +1381,8 @@ function renderChatMenu() {
   const list = p.list ?? [];
   const onDisk = new Set(list.map((c) => c.id));
   const rows = [
-    ...live.filter((t) => !t.sessionId || !onDisk.has(t.sessionId)).map((t) => ({ unit: t, id: t.sessionId, title: chatName(t), lastMs: null })),
-    ...list.map((c) => ({ unit: live.find((t) => t.sessionId === c.id), id: c.id, title: c.title || "Sem mensagens ainda", lastMs: c.lastMs })),
+    ...live.filter((t) => !t.sessionId || !onDisk.has(t.sessionId)).map((t) => ({ unit: t, id: t.sessionId, title: chatName(t), lastMs: null, branch: t.copy?.ramo })),
+    ...list.map((c) => ({ unit: live.find((t) => t.sessionId === c.id), id: c.id, title: c.title || "Sem mensagens ainda", lastMs: c.lastMs, folder: c.folder, branch: c.branch })),
   ];
   const items = menu.querySelector(".chat-items");
   // Nada mudou: os botões ficam (um refresh no meio de um clique não o perde).
@@ -1297,7 +1398,12 @@ function renderChatMenu() {
         b.className = "menu-item chat-item";
         b.setAttribute("role", "menuitemradio");
         b.setAttribute("aria-checked", String(row.unit === active));
-        b.innerHTML = '<span class="sig"></span><span class="mi-name"></span><span class="mi-when"></span>';
+        b.innerHTML = '<span class="sig"></span><span class="mi-name"></span><span class="mi-tag" hidden>cópia</span><span class="mi-when"></span>';
+        if (row.branch) {
+          const tag = b.querySelector(".mi-tag");
+          tag.hidden = false;
+          tag.title = `Trabalha numa cópia do projeto, no ramo ${row.branch}`;
+        }
         let signal = "";
         let when;
         if (row.unit === active) when = "à vista";
@@ -1318,7 +1424,7 @@ function renderChatMenu() {
           if (row.unit) {
             closeChatMenu();
             activate(row.unit);
-          } else openChat(p, row.id);
+          } else openChat(p, row.id, row.folder ?? null);
         });
         return b;
       }),
@@ -1327,6 +1433,12 @@ function renderChatMenu() {
   if (focused >= 0) menu.querySelectorAll(".menu-item")[focused]?.focus();
 }
 $("chat-menu").querySelector(".new-chat-item").addEventListener("click", () => newChat(chatMenuProject ?? undefined));
+$("chat-menu").querySelector(".new-copy-item").addEventListener("click", () => newChat(chatMenuProject ?? undefined, { copy: true }));
+$("chat-menu").querySelector(".copies-item").addEventListener("click", () => {
+  const p = chatMenuProject ?? active?.project;
+  closeChatMenu();
+  if (p) copiasPanel.open(p);
+});
 $("menu").querySelector(".open-folder").addEventListener("click", () => {
   closeMenu();
   chooseFolder();
@@ -1348,8 +1460,111 @@ async function chooseFolder() {
   openProject(picked);
 }
 
-$("overlay-retry").addEventListener("click", () => active && retrySession(active));
-$("overlay-close").addEventListener("click", () => active && closeTab(active));
+$("overlay-retry").addEventListener("click", async () => {
+  const t = active;
+  if (!t) return;
+  if (t.copyError) return createCopy(t, { asked: true });
+  if (!t.setupFailed) return retrySession(t);
+  t.preparing = true;
+  t.setupFailed = null;
+  renderAll();
+  const out = await invoke("copia_script", { cwd: t.copy.pasta }).catch((e) => String(e));
+  if (!tabs.includes(t)) return;
+  t.preparing = false;
+  if (out) { t.setupFailed = out; renderAll(); } else startSession(t);
+});
+$("overlay-anyway").addEventListener("click", () => {
+  const t = active;
+  if (!t) return;
+  // Sem cópia: a conversa abre na pasta do projeto, como antes. Com o script falho: abre na cópia.
+  if (t.copyError) t.copyError = null;
+  else t.setupFailed = null;
+  startSession(t);
+});
+$("overlay-close").addEventListener("click", () => {
+  if (!active) return;
+  if (active.copyError || active.setupFailed) cancelCopyTab(active);
+  else closeTab(active);
+});
+
+// ---- cópia da conversa à vista: o ramo e o caminho de volta (docs/COPIAS.md)
+const copiasPanel = createCopias({
+  onChanged: (p) => { refreshChats(p); for (const t of chatsOf(p)) refreshCopy(t); },
+});
+function copyBusy(t) {
+  if (!t.running || t.piState === "working" || t.piState === "blocked") return "Espere o agente desta conversa terminar.";
+  if (t.draft) return "Há texto digitado nesta conversa. Envie ou apague antes.";
+  return "";
+}
+function renderCopyBar() {
+  const t = active;
+  const c = t?.copy;
+  $("copy-bar").hidden = !c?.ramo;
+  if (!c?.ramo) return closeCopyMenu();
+  const s = t.copyState;
+  $("copy-branch").textContent = c.ramo;
+  $("copy-badge").title = `Esta conversa trabalha numa cópia do projeto, no ramo ${c.ramo}.\n${c.pasta}`;
+  const bring = $("copy-bring");
+  const busy = copyBusy(t);
+  bring.disabled = !s || !s.aTrazer || !!busy;
+  bring.textContent = s?.aTrazer ? `Trazer para o projeto (${s.aTrazer})` : "Trazer para o projeto";
+  bring.title = !s ? "Lendo o estado da cópia…"
+    : !s.aTrazer ? `Nada novo para trazer ao ${s.alvo}.`
+    : busy || `Pede ao agente desta conversa para juntar ${s.aTrazer === 1 ? "1 commit" : `${s.aTrazer} commits`} de ${c.ramo} no ${s.alvo} da pasta do projeto.`;
+  const menu = $("copy-menu");
+  const up = menu.querySelector('[data-act="update"]');
+  up.querySelector(".mi-name").textContent = `Atualizar com ${s?.alvo || "o projeto"}`;
+  up.disabled = !s || !s.atras || !!busy;
+  up.title = !s ? "" : !s.atras ? `A cópia já tem tudo do ${s.alvo}.` : busy || `Pede ao agente para juntar ${s.atras === 1 ? "1 commit novo" : `${s.atras} commits novos`} do ${s.alvo} na cópia.`;
+  const pr = menu.querySelector('[data-act="pr"]');
+  pr.hidden = !s?.github;
+  pr.disabled = !s?.aTrazer || !!busy;
+  pr.title = busy || (s?.aTrazer ? `Push de ${c.ramo} e PR para ${s.alvo}.` : "Nada novo para o PR.");
+}
+function copyPrompt(kind, t) {
+  const c = t.copy, alvo = t.copyState?.alvo || c.base, proj = t.project.folder;
+  if (kind === "bring") return `Traga o trabalho desta conversa para o projeto: faça o merge do ramo ${c.ramo} no ramo ${alvo} da pasta ${proj} (git -C "${proj}" merge --no-ff ${c.ramo}). Se houver conflito, junte primeiro ${alvo} neste ramo aqui na cópia, resolva e commite, e só então faça o merge. Se alterações não commitadas na pasta do projeto impedirem o merge, pare e me diga quais são. Não faça push.`;
+  if (kind === "update") return `Atualize esta cópia com o projeto: faça git merge ${alvo} aqui, resolva os conflitos se houver e commite.`;
+  return `Crie um PR deste trabalho: faça push do ramo ${c.ramo} para o origin e abra o PR para ${alvo} com gh pr create --base ${alvo}, com título e descrição do que foi feito nesta conversa.`;
+}
+// O pedido vai ao agente da própria conversa, como os botões de Git do Cezar.
+function askCopyAgent(kind) {
+  const t = active;
+  if (!t?.copy || copyBusy(t)) return;
+  closeCopyMenu();
+  send(t, `\x1b[200~${copyPrompt(kind, t)}\x1b[201~`);
+  setTimeout(() => send(t, "\r"), 120);
+  t.term?.focus();
+}
+function closeCopyMenu() {
+  if ($("copy-menu").hidden) return;
+  $("copy-menu").hidden = true;
+  $("copy-more").setAttribute("aria-expanded", "false");
+}
+$("copy-bring").addEventListener("click", () => askCopyAgent("bring"));
+$("copy-more").addEventListener("click", () => {
+  const menu = $("copy-menu");
+  if (!menu.hidden) return closeCopyMenu();
+  refreshCopy(active);
+  const r = $("copy-more").getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 268))}px`;
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.hidden = false;
+  $("copy-more").setAttribute("aria-expanded", "true");
+  menu.querySelector(".menu-item:not(:disabled):not([hidden])")?.focus();
+});
+$("copy-menu").addEventListener("click", (e) => {
+  const act = e.target.closest(".menu-item")?.dataset.act;
+  if (!act || e.target.closest(".menu-item").disabled) return;
+  if (act === "update" || act === "pr") return askCopyAgent(act);
+  closeCopyMenu();
+  if (act === "folder") invoke("open_folder", { folder: active.copy.pasta }).catch(() => {});
+  if (act === "panel") copiasPanel.open(active.project);
+});
+document.addEventListener("mousedown", (e) => {
+  if (!$("copy-menu").hidden && !$("copy-menu").contains(e.target) && !$("copy-more").contains(e.target)) closeCopyMenu();
+});
+$("copy-menu").addEventListener("keydown", (e) => { if (e.key === "Escape") { closeCopyMenu(); $("copy-more").focus(); } });
 
 // ------------------------------------------------------------------ painel: a tela que o agente da aba ativa testa
 // O painel mostra uma fonte por vez: o navegador do Playwright ou a área de trabalho (camada do

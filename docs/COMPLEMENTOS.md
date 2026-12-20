@@ -35,6 +35,7 @@ No topo do painel, **Pastas deste projeto** diz onde o agente pode abrir subagen
 - Quando o agente pede um subagente fora da lista, a recusa explica o motivo e ele chama `add_project_folder`, que pergunta na tela. Com o sim, a pasta entra na lista na hora. Um não vale até o fim da conversa.
 - O agente fica sabendo da lista por uma linha oculta quando ela não é o padrão ou muda.
 - **Não é uma trava.** Pelo terminal e pelas ferramentas de arquivo o agente continua alcançando o disco todo.
+- As [cópias das conversas](COPIAS.md) ficam dentro do projeto (`.estudio\copias`), então não precisam entrar nesta lista: usam os complementos e a confiança do projeto.
 
 ## Adicionar do GitHub
 

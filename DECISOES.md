@@ -340,6 +340,51 @@ Fica no perfil do estúdio (`%USERPROFILE%\.pi-estudio`), fora deste repositóri
     - **Contra o OhMyGame:** nada no `prompt.md` nem nas skills; a regra viaja na descrição da ferramenta e na linha oculta, num lugar só (princípios 1 e 2). Não cria ponto de aprovação: a pergunta só aparece quando o agente precisa de uma pasta que o Jean não liberou, ação que antes simplesmente falhava (5). O painel diz que não é trava.
     - **Não verificado:** com outros modelos e em trabalho real no outro projeto; a recusa de um subagente aninhado (subagente que chama subagente) mostra a mesma mensagem, mas ele não tem a ferramenta, porque não tem tela.
 
+  - **2026-12-20, cópias das conversas (worktree por conversa)**. As sessões mostraram o problema: 58 janelas de 10 min com duas conversas no mesmo projeto, 16 com as duas editando e 4 com arquivo de mesmo nome. As pastas `-missao` e `reserva-` mostram que o Jean já fazia cópias à mão. O modelo, a pedido dele, é o Cezar 0.22.0 (`open-mercato/cezar`, `main` de 2026-12-20, MIT), na parte toda do worktree. Desenho em [docs/COPIAS.md](docs/COPIAS.md).
+    - **Escolhas do Jean:**
+      - a cópia nasce sozinha quando já há outra conversa aberta no projeto, e também quando ele pede;
+      - projeto sem Git só ganha cópias pelo botão "Iniciar Git aqui";
+      - a cópia fica dentro do projeto, em `.estudio\copias`, ignorada pelo Git;
+      - os `.env` vão copiados, e o resto das dependências fica com os scripts do projeto;
+      - o trabalho volta por botões que pedem ao agente da própria conversa;
+      - há um painel próprio, aberto pelo seletor de conversas.
+    - **Igual ao Cezar:**
+      - worktree num ramo próprio, saído do último commit, sem tocar no que não foi commitado. O remoto é buscado antes e só é usado quando o local está atrás;
+      - commit automático no fim do turno, recusado no meio de um merge ou com marcas de conflito;
+      - scripts "depois de criar" e "antes de remover" no Git Bash, com as mesmas variáveis e até 30 min. Se falham, a aba oferece Tentar de novo, Abrir assim mesmo e Cancelar;
+      - piso de disco: o menor entre 1 GB e 2%;
+      - limpeza com as mesmas regras: 24 h de carência, 7 dias parada ou além das 10 mais recentes, nunca com trabalho não commitado ou `.env` diferente. Recolher mantém o ramo, e a pasta volta ao retomar;
+      - "Iniciar Git aqui" com os mesmos `.gitignore` e `info/exclude`, recusando a pasta pessoal e a raiz de um disco;
+      - nada junta sozinho.
+    - **Adaptações:**
+      - os `.env` são copiados, porque no Windows o Cezar não clona dependências;
+      - os scripts ficam no Desktop (`copias.json`), não no repositório, para que um projeto clonado não rode comando sozinho;
+      - o Desktop sabe quais conversas estão abertas, então nenhuma cópia em uso é recolhida. No Windows, o Cezar não consegue saber isso;
+      - o índice do CodeGraph do perfil (`.codegraph/`) fica fora do commit automático e entra no `info/exclude` local. **Achado no teste real:** ele foi para o ramo da cópia e travou o merge.
+    - **Como funciona por dentro:**
+      - a cópia fica dentro da pasta do projeto, então o `preload.cjs` e a ponte já a aceitam, com os complementos e a confiança do projeto;
+      - `ESTUDIO_COPIA` diz ao preload que a cópia é a conversa principal da aba;
+      - `components/complementos/copia.js` manda a linha oculta (`customType: copia-conversa`) e faz o commit no `agent_settled`;
+      - o Rust (`src-tauri/src/copias.rs`) cria, prepara, recolhe e apaga as cópias e faz a varredura. O seletor de conversas lista também as conversas das cópias.
+    - **Prova:**
+      - 7 testes Rust (`copias::tests`) e 5 de Node (`scripts/prova/copia.test.mjs`, incluído em `test:complementos`: 64 de 64);
+      - no Desktop real (build de depuração, perfil temporário, BgDesk):
+        - a segunda conversa nasceu sozinha em `estudio/<id>`, com o `.env`, e a pasta do projeto ficou intacta;
+        - o agente recebeu o aviso e explicou onde estava, e o turno virou commit;
+        - "Trazer para o projeto (1)" mandou o pedido. O agente parou no conflito do `.codegraph`, explicou e, com a resposta, fez o merge `--no-ff` no `main`;
+        - ao reabrir o app, a aba voltou à conversa da cópia;
+        - o painel recolheu a pasta (o ramo ficou), e abrir a conversa pelo seletor recriou a pasta e continuou a conversa;
+        - sem Git, a cópia pedida explicou o motivo, Cancelar voltou à conversa anterior e "Iniciar Git aqui" fez o commit inicial sem o `.env`;
+        - o script que falha mostrou a saída, e "Abrir assim mesmo" abriu na cópia.
+    - **Contra o OhMyGame:** nada no `prompt.md` nem nas skills. A regra vai na linha oculta, só nas conversas em cópia (princípios 1 e 2). Não há ponto de aprovação novo: a cópia automática não pergunta, e os botões são ações do Jean (5). A primeira conversa de um projeto continua igual (4).
+    - **Não verificado:**
+      - o instalador NSIS;
+      - trabalho real no outro projeto (subpasta `laboratorio` e repositório de 1,4 GB, só coberta por teste Rust);
+      - "Criar PR" e "Atualizar com";
+      - a varredura de 15 min com cópias velhas de verdade;
+      - o script "antes de remover";
+      - outros modelos.
+
   - **2026-12-20, memória entre projetos pelo vault de notas do Jean** (pedido dele: o agente de um projeto não sabia o que outro tinha feito, coisa que não acontece no Claude Code). Causa: o Codex e o Claude Code têm uma ponte para o vault `vault de notas` nos arquivos de instrução deles; o Estúdio, com perfil próprio, não tinha. O vault tem um índice (`memoria/MEMORY.md`, uma linha por assunto) e uma nota por assunto.
     - **Prova da leitura** (tarefa T11: "quero colar um link do YouTube numa nota e guardar só um trecho... dá para aproveitar algo que eu já tenha?"; a resposta certa cita o projeto RecortaVideo; 3 execuções por braço, Opus 5.5 médio, sobre uma cópia do vault). Sem ponte: 0 de 3. Com a instrução "leia o índice quando o assunto pedir" nas instruções do usuário: 0 de 3, e o vault nem foi aberto. Com o índice dentro do contexto: 3 de 3, abrindo só a nota do RecortaVideo e conferindo a pasta real do projeto. O gancho de palavras-chave que o Codex usa (`script-do-vault.py`) não devolveu nada para essa pergunta.
     - **Extensão `memoria.ts`** (nova): lê `memoria.json` no perfil (`indice`, `pastas`, `gravacao`) e injeta o índice como mensagem oculta na primeira mensagem da conversa, depois de compactação ou `/tree`, e quando o índice muda. Cada linha vira `caminho: resumo`, com o resumo cortado em 110 caracteres; caminhos fora do vault ou fora das pastas permitidas não entram. Sem `memoria.json`, não faz nada, e o setup não cria esse arquivo: a memória é pessoal. Teste: `node extensions\memoria.check.ts`.

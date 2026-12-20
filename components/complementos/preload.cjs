@@ -116,6 +116,16 @@ function reporter(token) {
   };
 }
 
+function copyInfo(raw, folder) {
+  try {
+    const c = JSON.parse(raw || 'null');
+    if (!c || typeof c.pasta !== 'string' || !path.isAbsolute(c.pasta) || typeof c.ramo !== 'string') return;
+    // Só uma cópia dentro da pasta do projeto, que é onde o Desktop as cria.
+    if (!inside(folder, real(c.pasta)) || same(folder, real(c.pasta))) return;
+    return Object.freeze({ pasta: real(c.pasta), projeto: folder, ramo: c.ramo, base: String(c.base ?? ''), baseSha: String(c.baseSha ?? '') });
+  } catch { /* Sem cópia válida, a aba segue como uma conversa comum. */ }
+}
+
 function activate() {
   const token = process.env.ESTUDIO_ADDON_ACK_TOKEN;
   delete process.env.ESTUDIO_ADDON_ACK_TOKEN; // inclusive no codegraph executado antes do Pi
@@ -146,10 +156,14 @@ function activate() {
   // Nem uma extensão que falhe ao carregar pode passar confiança positiva para um filho.
   process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = '1';
   process.argv.splice(2, process.argv.length - 2, ...call.args);
-  const main = call.tui && same(folder, real(here));
+  // Conversa numa cópia (docs/COPIAS.md): o Desktop abre o Pi na cópia, dentro da pasta do projeto,
+  // e ela conta como a conversa principal da aba. Os complementos continuam sendo os do projeto.
+  const copy = copyInfo(process.env.ESTUDIO_COPIA, folder);
+  const workdir = copy?.pasta ?? folder;
+  const main = call.tui && same(real(workdir), real(here));
   const reportAddons = main ? reporter(token) : undefined;
-  return Object.freeze({ storeDir, folder, outside: outside ? real(here) : undefined, main, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
+  return Object.freeze({ storeDir, folder, workdir, copy: main ? copy : undefined, outside: outside ? real(here) : undefined, main, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
     openPlan: reportAddons ? require('./trail.cjs').planReporter(token) : undefined });
 }
 
-module.exports = { piPackage, invocation, inProject, scope: activate() };
+module.exports = { piPackage, invocation, inProject, copyInfo, scope: activate() };

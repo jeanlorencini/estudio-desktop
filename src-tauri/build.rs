@@ -62,6 +62,16 @@ fn main() {
         "close_cancel",
         "app_exit",
         "open_url",
+        "open_folder",
+        "copia_precisa",
+        "copia_criar",
+        "copia_preparar",
+        "copia_script",
+        "copia_estado",
+        "copia_info",
+        "copia_ajustes",
+        "copia_remover",
+        "copia_git_init",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()
