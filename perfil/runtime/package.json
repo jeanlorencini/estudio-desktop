@@ -6,9 +6,9 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@colbymchenry/codegraph": "1.6.2",
+    "@colbymchenry/codegraph": "1.6.7",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@playwright/mcp": "0.0.86",
-    "@tmustier/pi-session-hud": "0.9.0"
+    "@playwright/mcp": "0.0.88",
+    "@tmustier/pi-session-hud": "0.11.1"
   }
 }

@@ -99,7 +99,7 @@ for (const trusted of [true, false]) test(`Pi 1.8 em PTY ${trusted ? 'com' : 'se
     const files = dir('ponte'), folder = dir('projeto'), store = dir('privado'), agent = dir('agent');
     const put = (p, body) => fs.writeFileSync(p, body), file = path.join(files, 'SKILL.md');
     put(file, '---\nname: prova\ndescription: prova local\n---\nProva.\n');
-    for (const f of ['bridge.js', 'preload.cjs', 'trail.cjs']) fs.copyFileSync(path.join(root, f), path.join(files, f));
+    for (const f of ['bridge.js', 'preload.cjs', 'trail.cjs', 'sob-demanda.js']) fs.copyFileSync(path.join(root, f), path.join(files, f));
     put(path.join(files, 'policy.cjs'), `const p=require('node:path'), f=require('node:fs');
       exports.projectChoices=()=>({}); exports.loadProject=({storeDir})=>{if(process.env.ESTUDIO_ADDON_ACK_TOKEN)throw Error('herdado');
         const revision=Number(f.readFileSync(p.join(storeDir,'revision')));return {revision,servers:[],native:[],skills:[{id:'one',name:'prova',projectLocal:false,

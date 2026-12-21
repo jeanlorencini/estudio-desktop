@@ -18,12 +18,12 @@ if exist ".git" if not exist ".codegraph" "%NODE%" "%CODEGRAPH%" init . >nul 2>&
 rem Sem --model fixo: o Pi pode retomar a escolha da conversa ou abrir sem login.
 "%NODE%" "%PI%" --agent-dir "%ESTUDIO%\agent" ^
   --no-skills --skill "%ESTUDIO%\skills" ^
-  --no-extensions -e builtin:mcp -e builtin:tool-search ^
+  --no-extensions -e "%ESTUDIO%\extensions\mcp-sob-demanda\index.ts" -e builtin:tool-search ^
   -e "%ESTUDIO%\extensions\design-context.ts" -e "%ESTUDIO%\extensions\plan.ts" ^
   -e "%ESTUDIO%\extensions\subagent\index.ts" -e "%ESTUDIO%\extensions\questionnaire.ts" ^
   -e "%ESTUDIO%\extensions\session-images.ts" -e "%ESTUDIO%\extensions\fatos.ts" -e "%ESTUDIO%\extensions\sessao-paralela.ts" ^
   -e "%ESTUDIO%\extensions\compactar-pausa.ts" -e "%ESTUDIO%\extensions\memoria.ts" ^
-  -e "%ESTUDIO%\extensions\pesquisa-web.ts" -e "%ESTUDIO%\extensions\celular.ts" -e "%ESTUDIO%\extensions\identidade.ts" ^
+  -e "%ESTUDIO%\extensions\pesquisa-web.ts" -e "%ESTUDIO%\extensions\celular.ts" -e "%ESTUDIO%\extensions\identidade.ts" -e "%ESTUDIO%\extensions\atualizacoes.ts" ^
   -e "%ESTUDIO%\runtime\node_modules\@tmustier\pi-session-hud\pi-session-hud.ts" ^
   --no-prompt-templates --prompt-template "%ESTUDIO%\prompts" --append-system-prompt "%ESTUDIO%\prompt.md" %EXTRA% ^
   %*

@@ -74,6 +74,9 @@ test('reescreve somente os recursos geridos e preserva opções, seus valores, p
   assert.equal(r.args.filter(a => a === 'builtin:mcp').length, 1); assert.equal(r.args.filter(a => a === base).length, 1);
   assert.deepEqual(r.args.slice(-literal.length - originals.length, -literal.length), originals);
   assert.equal(invocation(['--no-mcp', '-ne', '-e', 'builtin:mcp'], base).mcp, false);
+  // A extensão MCP do terminal conta como builtin:mcp: a ponte entra no lugar dela.
+  const terminal = invocation(['-ne', '-e', path.join(f.home, '.pi-estudio', 'extensions', 'mcp-sob-demanda', 'index.ts')], base);
+  assert.equal(terminal.mcp, true); assert.ok(!terminal.args.some(a => a.endsWith('index.ts'))); assert.equal(terminal.args.filter(a => a === bridge).length, 1);
   assert.equal(invocation(['-ne'], base).mcp, false);
   const deniedChild = invocation(['--append-system-prompt', '--no-mcp', '--', '--no-mcp'], base, true);
   assert.equal(deniedChild.mcp, false);
@@ -88,7 +91,7 @@ test('reescreve somente os recursos geridos e preserva opções, seus valores, p
   assert.ok(!invocation(['--skill', alias, '--skill', pathToFileURL(base).href], base).args.includes('--skill'));
 });
 
-async function hooks(t, trusted = true, outside) {
+async function hooks(t, trusted = true, outside, workdir) {
   const f = fixture(t), handlers = new Map(), notices = [], registrations = [];
   const s = (id, file, projectLocal) => ({ id, name: id, file: f.put(file, 'fixture'), projectLocal });
   const one = s('one', path.join(f.home, 'skill', 'SKILL.md'), false), local = s('local', path.join(f.folder, 'skill', 'SKILL.md'), true);
@@ -122,7 +125,7 @@ async function hooks(t, trusted = true, outside) {
   const before = process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED;
   t.after(() => { if (before === undefined) delete process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED; else process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = before; });
   const extra = outside && f.dir(outside);
-  bindBridge(pi, { storeDir: f.storeDir, folder: f.folder, outside: extra, mcp: true }, policy, host);
+  bindBridge(pi, { storeDir: f.storeDir, folder: f.folder, outside: extra, workdir: workdir && f.dir(...workdir), mcp: true }, policy, host);
   if (extra) ctx.cwd = extra;
   async function fire(type, event = {}, c = ctx) {
     for (const fn of handlers.get(type) || []) { const r = await fn({ type, ...event }, c); if (r != null) return r; }
@@ -146,6 +149,26 @@ test('filtra a configuração já validada do Pi pela origem efetiva; não escre
   assert.deepEqual(await h.fire('resources_discover', { cwd: h.child }), { skillPaths: [h.one.file, h.local.file] });
   fs.unlinkSync(h.one.file); fs.mkdirSync(h.one.file); // O recurso selecionado nunca vira uma nova raiz de descoberta.
   assert.deepEqual(await h.fire('resources_discover', { cwd: h.child }), { skillPaths: [h.local.file] });
+});
+
+test('conversa numa cópia usa o cache MCP da pasta equivalente do projeto original, sem subir o servidor', async t => {
+  const h = await hooks(t, true, undefined, ['Projeto A', '.estudio', 'copias', 'x']);
+  const copia = path.join(h.folder, '.estudio', 'copias', 'x'), entry = { name: 'base', config: { command: 'ok' } };
+  const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pi' } };
+  const cache = dir => path.join(h.storeDir, 'mcp-sob-demanda', require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([entry.name, entry.config, path.resolve(dir)])).digest('hex') + '.json');
+  const answer = async cwd => {
+    const tr = h.mcp.createTransport(entry, cwd, undefined), got = [];
+    tr.onMessage(m => got.push(m));
+    try { await tr.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: init }); } catch { return 'subiu'; }
+    await new Promise(r => setImmediate(r));
+    return got[0]?.result?.serverInfo?.name;
+  };
+  for (const d of [path.dirname(cache(h.child)), path.join(copia, 'filho'), path.join(h.folder, 'outra')]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(cache(h.child), JSON.stringify({ request: JSON.stringify(init), initialize: { serverInfo: { name: 'original' } }, tools: { tools: [] } }));
+  assert.equal(await answer(path.join(copia, 'filho')), 'original');
+  assert.equal(await answer(h.child), 'original');
+  assert.equal(await answer(path.join(h.folder, 'outra')), 'subiu'); // Fora da cópia, a chave continua a própria pasta.
 });
 
 test('revogação verifica o mapa pequeno, não o inventário: namespace real (até truncado), chamada aninhada, recursos, read e /skill', async t => {

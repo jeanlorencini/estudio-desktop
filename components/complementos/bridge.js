@@ -4,6 +4,7 @@ import path from 'node:path';
 import { devNull } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { sobDemanda } from './sob-demanda.js';
 
 const localRequire = createRequire(import.meta.url);
 const preload = localRequire.resolve('./preload.cjs');
@@ -155,8 +156,15 @@ export function bindBridge(pi, launch, policy, host) {
       updateConfig() { throw new Error(MANAGE); },
       // Protege também um "reconectar/habilitar" em um gerenciador que já estava aberto ao revogar.
       createTransport(entry, cwd, authProvider) {
-        if (!inProject(launch.folder, cwd) || !allowed(servers.get(entry.name), access(session))) throw new Error(DISABLED);
-        return host.createDefaultTransport(entry, cwd, authProvider);
+        const check = () => { if (!inProject(launch.folder, cwd) || !allowed(servers.get(entry.name), access(session))) throw new Error(DISABLED); };
+        check();
+        const create = () => host.createDefaultTransport(entry, cwd, authProvider);
+        // Servidor stdio só sobe na primeira chamada; a seleção é conferida de novo nessa hora.
+        if (typeof entry.config?.command !== 'string' || !launch.storeDir) return create();
+        // Numa cópia da conversa (worktree em pasta nova), o cache é o da pasta equivalente no projeto original.
+        const chave = launch.workdir && path.relative(launch.workdir, launch.folder) !== '' && underProject(launch.workdir, cwd)
+          ? path.join(launch.folder, path.relative(launch.workdir, cwd)) : cwd;
+        return sobDemanda({ dir: path.join(launch.storeDir, 'mcp-sob-demanda'), entry, cwd: chave, create, guard: check });
       },
       logPath: devNull, // notifications/message do servidor pode ecoar um segredo.
     })({

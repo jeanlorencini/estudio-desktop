@@ -70,6 +70,8 @@ function invocation(args, base, inheritedNoMcp = false) {
   }
   if (COMMANDS.has(args[indices[0]])) return;
   let noSkills = false, noExtensions = false, explicitMcp = false, noMcp = false, print = false, mode, exported;
+  // O estudio.cmd troca o builtin:mcp por esta extensão (servidores sob demanda), que a ponte substitui do mesmo jeito.
+  const terminalMcp = path.join(path.dirname(base), 'extensions', 'mcp-sob-demanda', 'index.ts');
   for (let i = 0; i < indices.length; i++) {
     const index = indices[i], arg = args[index];
     if (arg === '--') break;
@@ -79,8 +81,9 @@ function invocation(args, base, inheritedNoMcp = false) {
       if (arg === '--export') exported = value;
       if (arg === '--mode') mode = value;
       const extension = arg === '-e' || arg === '--extension';
-      if (extension && value === 'builtin:mcp') explicitMcp = true;
-      if ((arg === '--skill' && isBaseSkill(value, base)) || (extension && (value === 'builtin:mcp' || same(BRIDGE, path.resolve(value))))) {
+      const mcpExtension = extension && (value === 'builtin:mcp' || same(terminalMcp, path.resolve(value)));
+      if (mcpExtension) explicitMcp = true;
+      if ((arg === '--skill' && isBaseSkill(value, base)) || (extension && (mcpExtension || same(BRIDGE, path.resolve(value))))) {
         removed.add(index); removed.add(valueIndex);
       } else if (extension) extensions.add(value);
       continue;

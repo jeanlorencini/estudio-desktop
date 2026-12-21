@@ -55,14 +55,16 @@ test("cria só o perfil distribuível e o lançador, sem depender de um Pi globa
 
   const cmd = read(launcher);
   assert.match(cmd, /set "NODE=.*Node %% LTS/);
-  assert.match(cmd, /--no-extensions -e builtin:mcp -e builtin:tool-search/);
+  assert.match(cmd, /--no-extensions -e "%ESTUDIO%\\extensions\\mcp-sob-demanda\\index.ts" -e builtin:tool-search/);
   assert.match(cmd, /pi-session-hud\.ts/);
   assert.match(cmd, /extensions\\sessao-paralela\.ts/);
   assert(existsSync(join(profile, "extensions", "sessao-paralela-core.ts")));
   assert.match(cmd, /extensions\\compactar-pausa\.ts/);
   assert(existsSync(join(profile, "extensions", "compactar-pausa-core.ts")));
   assert.match(cmd, /--no-prompt-templates --prompt-template "%ESTUDIO%\\prompts"/);
-  assert.deepEqual(readdirSync(join(profile, "prompts")).sort(), ["elegante.md", "entrevista.md", "passagem.md", "prove.md", "revisar.md"]);
+  assert.deepEqual(readdirSync(join(profile, "prompts")).sort(), ["atualizar.md", "elegante.md", "entrevista.md", "passagem.md", "prove.md", "revisar.md"]);
+  assert.match(cmd, /extensions\\atualizacoes\.ts/);
+  assert(existsSync(join(profile, "extensions", "atualizacoes-core.ts")));
   assert.match(cmd, /extensions\\memoria\.ts/);
   assert(existsSync(join(profile, "extensions", "memoria-core.ts")));
   assert(!existsSync(join(profile, "memoria.json"))); // a memória é pessoal: o setup não a configura
