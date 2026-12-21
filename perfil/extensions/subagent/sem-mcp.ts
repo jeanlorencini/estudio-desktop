@@ -1,6 +1,6 @@
 /**
  * Um subagente com `tools` em lista fechada só alcança ferramentas MCP por uma entrada `mcp__*`, `tool_search`
- * ou `codemode` (docs/cli.md do Pi 1.8.0, "MCP tools"). Sem nenhuma delas, os servidores sobem à toa:
+ * ou `codemode` (docs/cli.md do Pi, "MCP tools"). Sem nenhuma delas, os servidores sobem à toa:
  * cerca de 360 MB por subagente com Playwright, CodeGraph e BgDesk. Aí o subagente recebe `--no-mcp`.
  */
 export function mcpInalcancavel(tools: string[] | undefined): boolean {

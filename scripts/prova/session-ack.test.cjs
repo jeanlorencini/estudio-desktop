@@ -8,6 +8,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '../../components/complementos');
+const { PI_VERSION } = require(path.join(root, 'preload.cjs'));
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('conta só PTYs vivas do projeto; desfazer restaura a base de cada chat, inclusive com ACK atrasado', async () => {
@@ -80,11 +81,13 @@ test('a ponte não emite confirmação nem invalidação em JSON, RPC ou print, 
 });
 
 function installedPi() {
-  const name = '@earendil-works/pi-coding-agent', dirs = [path.join(os.homedir(), '.pi-estudio', 'runtime', 'node_modules'),
+  // ESTUDIO_TEST_PI_MODULES: o node_modules de um Pi novo, para provar a troca antes de instalar.
+  const name = '@earendil-works/pi-coding-agent', dirs = [...(process.env.ESTUDIO_TEST_PI_MODULES ? [process.env.ESTUDIO_TEST_PI_MODULES] : []),
+    path.join(os.homedir(), '.pi-estudio', 'runtime', 'node_modules'),
     path.join(process.env.APPDATA || os.homedir(), 'npm', 'node_modules')];
   for (const modules of dirs) try {
     const dir = path.join(modules, name), p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    if (p.version === '1.8.0') return path.join(dir, p.bin.pi);
+    if (p.version === PI_VERSION) return path.join(dir, p.bin.pi);
   } catch { /* somente o Pi já instalado */ }
 }
 function installedPty() {
@@ -92,8 +95,8 @@ function installedPty() {
 }
 const cli = installedPi(), pty = installedPty();
 // ESTUDIO_TEST_NODE_PTY pode apontar para uma instalação existente. Sem Desktop, rede, servidores ou mensagens ao modelo.
-for (const trusted of [true, false]) test(`Pi 1.8 em PTY ${trusted ? 'com' : 'sem'} confiança: carga, /reload nativo, falha sem ACK e recuperação`,
-  { skip: (!cli || !pty) && 'requer Pi 1.8.0 e node-pty local' }, async t => {
+for (const trusted of [true, false]) test(`Pi ${PI_VERSION} em PTY ${trusted ? 'com' : 'sem'} confiança: carga, /reload nativo, falha sem ACK e recuperação`,
+  { skip: (!cli || !pty) && `requer Pi ${PI_VERSION} e node-pty local` }, async t => {
     const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'estudio-ack-')));
     const dir = name => { const p = path.join(home, name); fs.mkdirSync(p, { recursive: true }); return p; };
     const files = dir('ponte'), folder = dir('projeto'), store = dir('privado'), agent = dir('agent');

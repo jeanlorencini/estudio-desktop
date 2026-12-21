@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@colbymchenry/codegraph": "1.6.7",
-    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@playwright/mcp": "0.0.88",
     "@tmustier/pi-session-hud": "0.11.1"
   }

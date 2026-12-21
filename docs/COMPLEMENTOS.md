@@ -25,7 +25,7 @@ A biblioteca é compartilhada; a chave é **só do projeto indicado no topo**. N
 - **Aplicar sem perder trabalho:** abra outra conversa, ou use a recarga que o painel oferecer. Se houver atividade ou possibilidade de texto no editor, o Desktop não reinicia a PTY por conta própria. **Copiar /reload e voltar ao Pi** copia o comando, não o envia. Cole apenas num prompt vazio; não substitua um rascunho. As conversas de outras pastas não precisam de recarga.
 - **Conferir um servidor:** a confirmação do Pi é da **seleção**, não da conexão. **Copiar /mcp e voltar ao Pi** permite verificar as ferramentas, o transporte ou o login no diagnóstico nativo. Uma conexão MCP não comprova que o aplicativo externo respondeu.
 
-O escopo é o carregamento de skills e o acesso via MCP nas conversas Pi 1.8.0 abertas pelo **Estúdio Desktop**. Não é uma sandbox do Windows: não muda permissões do disco, não impede o uso independente de um executável, não gerencia extensões arbitrárias e não modifica o terminal manual ou outros clientes de IA.
+O escopo é o carregamento de skills e o acesso via MCP nas conversas Pi abertas pelo **Estúdio Desktop**, na versão fixada em `PI_VERSION` (`components/complementos/preload.cjs`). Não é uma sandbox do Windows: não muda permissões do disco, não impede o uso independente de um executável, não gerencia extensões arbitrárias e não modifica o terminal manual ou outros clientes de IA.
 
 ## Pastas deste projeto
 
@@ -53,6 +53,6 @@ As escolhas e as pastas adicionadas ficam em `catalogo.sqlite3` nas preferência
 
 ## Como foi verificado
 
-O [conjunto de provas](../scripts/prova/) cobre descoberta por origem e escopo, migração, alterações concorrentes, privacidade e instalação privada. Com Pi 1.8.0 real e um provedor de respostas fixas local, a revogação bloqueou a próxima chamada do agente sem prejudicar o servidor ainda permitido. Um subagente iniciado pelo agente depois da mudança não recebeu a skill retirada, tentou a ferramenta revogada sem alcançar seu servidor e usou a ferramenta ainda permitida. Foram usados MCPs de teste e nenhum serviço de modelo externo.
+O [conjunto de provas](../scripts/prova/) cobre descoberta por origem e escopo, migração, alterações concorrentes, privacidade e instalação privada. Com o Pi real (1.8.0 e, desde 2026-12-21, 1.10.0) e um provedor de respostas fixas local, a revogação bloqueou a próxima chamada do agente sem prejudicar o servidor ainda permitido. Um subagente iniciado pelo agente depois da mudança não recebeu a skill retirada, tentou a ferramenta revogada sem alcançar seu servidor e usou a ferramenta ainda permitida. Foram usados MCPs de teste e nenhum serviço de modelo externo.
 
 No executável Windows em BgDesk: duas pastas abertas, busca por `Unreal`, ativação só no jogo e recarga reconhecida pelo painel. O MCP de teste recebeu `initialize` e `tools/list` só no jogo; ao desligar, a conversa antiga foi impedida de usar a seleção desatualizada e a skill saiu da lista após `/reload`. O rascunho do site permaneceu no terminal. No binário extraído do NSIS final, uma skill pública recebeu prévia, foi instalada no perfil descartável, apareceu desligada e só foi carregada após seleção e recarga. O inventário do jogo real foi lido sem executar seu conector; não foi feita uma consulta ao Unreal Editor nem instalação sobre o perfil pessoal.

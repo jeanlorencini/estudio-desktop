@@ -11,6 +11,7 @@ const readline = require('node:readline');
 const repo = path.resolve(__dirname, '../..');
 const components = path.join(repo, 'components/complementos');
 const policy = require(path.join(components, 'policy.cjs'));
+const { PI_VERSION } = require(path.join(components, 'preload.cjs'));
 
 function fixture(t) {
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'estudio-policy-')));
@@ -290,10 +291,12 @@ function packaged(f) {
 }
 function installedPi() {
   const pkg = '@earendil-works/pi-coding-agent';
-  for (const dir of [path.join(os.homedir(), '.pi-estudio/runtime/node_modules', pkg),
+  // ESTUDIO_TEST_PI_MODULES: o node_modules de um Pi novo, para provar a troca antes de instalar.
+  for (const dir of [...(process.env.ESTUDIO_TEST_PI_MODULES ? [path.join(process.env.ESTUDIO_TEST_PI_MODULES, pkg)] : []),
+    path.join(os.homedir(), '.pi-estudio/runtime/node_modules', pkg),
     path.join(process.env.APPDATA || os.homedir(), 'npm/node_modules', pkg), path.resolve(path.dirname(process.execPath), '../lib/node_modules', pkg)]) try {
     const p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    if (p.name === pkg && p.version === '1.8.0' && fs.existsSync(path.join(dir, p.bin.pi))) return path.join(dir, p.bin.pi);
+    if (p.name === pkg && p.version === PI_VERSION && fs.existsSync(path.join(dir, p.bin.pi))) return path.join(dir, p.bin.pi);
   } catch { /* Não instalar nada para a prova. */ }
 }
 async function piCommands(f, bin, files) {
@@ -325,9 +328,9 @@ async function piCommands(f, bin, files) {
   } finally { clearTimeout(timer); lines.close(); }
 }
 
-test('Pi 1.8 + recursos empacotados + SQLite real: só os stdio escolhidos recebem initialize e tools/list, sem chamar modelo',
-  { skip: process.env.ESTUDIO_TEST_REAL_POLICY_PI !== '1' && 'opt-in: ESTUDIO_TEST_REAL_POLICY_PI=1 (Pi 1.8.0 já instalado)' }, async t => {
-    const bin = installedPi(); assert.ok(bin, 'Instale o Pi 1.8.0 separadamente para rodar esta prova opcional.');
+test(`Pi ${PI_VERSION} + recursos empacotados + SQLite real: só os stdio escolhidos recebem initialize e tools/list, sem chamar modelo`,
+  { skip: process.env.ESTUDIO_TEST_REAL_POLICY_PI !== '1' && `opt-in: ESTUDIO_TEST_REAL_POLICY_PI=1 (Pi ${PI_VERSION} já instalado)` }, async t => {
+    const bin = installedPi(); assert.ok(bin, `Instale o Pi ${PI_VERSION} separadamente para rodar esta prova opcional.`);
     const f = fixture(t), files = packaged(f); f.cli = path.join(files, 'cli.cjs');
     const b = { ...f, folder: f.other }, trace = path.join(f.tmp, 'visitas.jsonl');
     const server = put(path.join(f.tmp, 'server.cjs'), `const fs = require('node:fs');

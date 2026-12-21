@@ -11,7 +11,7 @@ const { pathToFileURL } = require('node:url');
 const { once } = require('node:events');
 const root = path.resolve(__dirname, '../../components/complementos');
 const preload = path.join(root, 'preload.cjs'), bridge = path.join(root, 'bridge.js');
-const { invocation, piPackage } = require(preload);
+const { invocation, piPackage, PI_VERSION } = require(preload);
 
 function fixture(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'estudio ponte-'));
@@ -35,7 +35,7 @@ test('o preload só reconhece o bin declarado do pacote real, inclusive por junc
   const f = fixture(t), pkg = f.dir('node_modules', '@earendil-works', 'pi-coding-agent');
   const entry = f.put(path.join(pkg, 'dist', 'bundle', 'cli.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
   const sibling = f.put(path.join(pkg, 'dist', 'cli.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
-  const manifest = { name: '@earendil-works/pi-coding-agent', version: '1.8.0', bin: { pi: 'dist/bundle/cli.js' } };
+  const manifest = { name: '@earendil-works/pi-coding-agent', version: PI_VERSION, bin: { pi: 'dist/bundle/cli.js' } };
   f.put(path.join(pkg, 'package.json'), manifest);
   const alias = path.join(f.tmp, 'apelido'); fs.symlinkSync(pkg, alias, process.platform === 'win32' ? 'junction' : 'dir');
   assert.equal(piPackage(path.join(alias, 'dist', 'bundle', 'cli.js')).dir, pkg);
@@ -217,7 +217,7 @@ test('não carregado sem confiança e em cwd alheio; uma substituição de sess�
 test('pastas do projeto: o preload libera uma pasta extra ou o computador todo e, fora delas, explica o que fazer', t => {
   const f = fixture(t), pkg = f.dir('node_modules', '@earendil-works', 'pi-coding-agent');
   const entry = f.put(path.join(pkg, 'dist', 'cli.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
-  f.put(path.join(pkg, 'package.json'), { name: '@earendil-works/pi-coding-agent', version: '1.8.0', bin: { pi: 'dist/cli.js' } });
+  f.put(path.join(pkg, 'package.json'), { name: '@earendil-works/pi-coding-agent', version: PI_VERSION, bin: { pi: 'dist/cli.js' } });
   const run = cwd => spawnSync(process.execPath, [entry, '--mode', 'json', '-p', 'x'], { cwd, env: { ...f.env, NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` }, encoding: 'utf8' });
   const policy = require(path.join(root, 'policy.cjs'));
   const extra = f.dir('Projeto A-missao'), deep = f.dir('Projeto A-missao', 'sub'), other = f.dir('Outro');
@@ -287,12 +287,14 @@ test('pastas do projeto: a linha oculta só aparece quando a lista não é o pad
 
 function installedPi() {
   const pkg = '@earendil-works/pi-coding-agent';
-  const dirs = [path.join(os.homedir(), '.pi-estudio', 'runtime', 'node_modules', pkg),
+  // ESTUDIO_TEST_PI_MODULES: o node_modules de um Pi novo, para provar a troca antes de instalar.
+  const dirs = [...(process.env.ESTUDIO_TEST_PI_MODULES ? [path.join(process.env.ESTUDIO_TEST_PI_MODULES, pkg)] : []),
+    path.join(os.homedir(), '.pi-estudio', 'runtime', 'node_modules', pkg),
     path.join(process.env.APPDATA || os.homedir(), 'npm', 'node_modules', pkg),
     path.resolve(path.dirname(process.execPath), '..', 'lib', 'node_modules', pkg)];
   for (const dir of dirs) try {
     const p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    const file = path.join(dir, p.bin.pi); if (piPackage(file)?.version === '1.8.0') return file;
+    const file = path.join(dir, p.bin.pi); if (piPackage(file)?.version === PI_VERSION) return file;
   } catch { /* Não instalar para a prova. */ }
 }
 
@@ -328,7 +330,7 @@ async function rpc(t, cli, env, cwd, args) {
 }
 
 const cli = installedPi();
-test('Pi 1.8.0 real: recursos empacotados, trust e revogação SQLite no pai aberto e no boot do subagent (sem modelo)', { skip: !cli && 'Pi 1.8.0 não instalado' }, async t => {
+test(`Pi ${PI_VERSION} real: recursos empacotados, trust e revogação SQLite no pai aberto e no boot do subagent (sem modelo)`, { skip: !cli && `Pi ${PI_VERSION} não instalado` }, async t => {
   const f = fixture(t), files = f.dir('Recursos Estúdio & 100%', 'complementos');
   const tauri = path.resolve(__dirname, '../../src-tauri');
   for (const [src, dest] of Object.entries(require(path.join(tauri, 'tauri.conf.json')).bundle.resources)) {
@@ -488,4 +490,9 @@ test('Pi 1.8.0 real: recursos empacotados, trust e revogação SQLite no pai abe
   assert.ok(inherited.every(n => !['mcp', 'skill:local', 'skill:omitida'].includes(n)));
   await restricted.stop(); assert.equal(fs.readFileSync(path.join(f.storeDir, 'visitas'), 'utf8'), before);
   assert.deepEqual(sourceFiles.map(file => fs.readFileSync(file, 'utf8')), originals);
+});
+
+test('o preload aceita exatamente o Pi fixado em perfil/runtime', () => {
+  const runtime = JSON.parse(fs.readFileSync(path.join(__dirname, '../../perfil/runtime/package.json'), 'utf8'));
+  assert.equal(runtime.dependencies['@earendil-works/pi-coding-agent'], PI_VERSION);
 });

@@ -7,6 +7,8 @@ const { isMainThread } = require('node:worker_threads');
 const { fileURLToPath } = require('node:url');
 
 const BRIDGE = path.join(__dirname, 'bridge.js');
+// A ponte usa partes internas do Pi (dist/extensions/mcp, config.js): só a versão conferida carrega.
+const PI_VERSION = '1.10.0';
 const real = fs.realpathSync.native;
 const same = (a, b) => path.relative(a, b) === '';
 const inside = (root, file) => {
@@ -145,13 +147,13 @@ function activate() {
   } catch { /* Escopo incompleto ou pasta removida. */ }
   const here = process.cwd(), home = folder && inProject(folder, here);
   const outside = folder && !home && covered(storeDir, folder, here);
-  if (pkg.version !== '1.8.0' || !folder || !(home || outside) || !fs.existsSync(BRIDGE)) {
+  if (pkg.version !== PI_VERSION || !folder || !(home || outside) || !fs.existsSync(BRIDGE)) {
     // O agente lê esta linha no resultado do subagente: ela precisa dizer o que fazer, não só que falhou.
-    const away = pkg.version === '1.8.0' && folder && !home && fs.existsSync(BRIDGE);
+    const away = pkg.version === PI_VERSION && folder && !home && fs.existsSync(BRIDGE);
     process.stderr.write(away
       ? `Estúdio: a pasta ${here} está fora das pastas deste projeto (${folder}), então o Pi não inicia nela. ` +
         'Não tente de novo nessa pasta: chame a ferramenta add_project_folder com ela, que pergunta ao usuário e, com o sim, a inclui no projeto.\n'
-      : 'Estúdio: não foi possível iniciar o Pi 1.8.0 no escopo deste projeto.\n');
+      : `Estúdio: não foi possível iniciar o Pi ${PI_VERSION} no escopo deste projeto.\n`);
     process.exit(2);
   }
   if (!call.mcp) process.env.ESTUDIO_ADDON_NO_MCP = '1';
@@ -169,4 +171,4 @@ function activate() {
     openPlan: reportAddons ? require('./trail.cjs').planReporter(token) : undefined });
 }
 
-module.exports = { piPackage, invocation, inProject, copyInfo, scope: activate() };
+module.exports = { PI_VERSION, piPackage, invocation, inProject, copyInfo, scope: activate() };

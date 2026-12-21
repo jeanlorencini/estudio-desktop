@@ -1,4 +1,4 @@
-// Extensão explícita do Desktop. O Pi 1.8 descobre .js/.ts e carrega o export default pelo jiti.
+// Extensão explícita do Desktop. O Pi descobre .js/.ts e carrega o export default pelo jiti.
 import fs from 'node:fs';
 import path from 'node:path';
 import { devNull } from 'node:os';
@@ -106,7 +106,7 @@ export function bindBridge(pi, launch, policy, host) {
     const skillPaths = expected.filter(s => allowSkill(s, now)).map(s => s.file);
     if (reports(ctx) && configured && mcpStarted && revision !== undefined && expected.length === skillPaths.length &&
         Object.keys(initial).length === Object.keys(now.choices).length && Object.keys(initial).every(k => initial[k] === now.choices[k])) {
-      // No Pi 1.8 a TUI reconstrói os comandos DEPOIS de bindExtensions e de /reload. A chamada
+      // No Pi a TUI reconstrói os comandos DEPOIS de bindExtensions e de /reload. A chamada
       // imediata de registro ainda é discovery; a seguinte verifica as skills que o Pi de fato leu.
       let armed = false, sent = false;
       ctx.ui.addAutocompleteProvider(provider => {
@@ -175,7 +175,7 @@ export function bindBridge(pi, launch, policy, host) {
       },
       getMcpServers: () => pi.getMcpServers().filter(e => registered.has(e.name) && physical(e.extensionPath) === bridgePath),
       registerTool(def) {
-        // O Pi 1.8 põe o nome original em aliases[0], mesmo quando trunca o nome da ferramenta.
+        // O Pi põe o nome original em aliases[0], mesmo quando trunca o nome da ferramenta.
         // Nunca deduzir o dono de uma ferramenta alheia pelo prefixo mcp__.
         const owner = RESOURCES.has(def.name) ? null : def.namespace?.aliases?.[0];
         toolOwners.set(def.name, owner);

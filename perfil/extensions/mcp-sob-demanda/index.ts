@@ -1,5 +1,5 @@
 /**
- * No terminal, faz o papel do `builtin:mcp` do Pi 1.8.0, com uma diferença: cada servidor stdio só sobe na
+ * No terminal, faz o papel do `builtin:mcp` do Pi, com uma diferença: cada servidor stdio só sobe na
  * primeira chamada, porque o handshake vem do cache (`sob-demanda.js`, cópia do módulo da ponte do Desktop).
  * No Desktop, o preload dos Complementos tira esta extensão e põe a ponte no lugar. O `--no-mcp` que ele
  * acrescenta também a desliga, para que ela nunca conecte servidores fora da seleção do painel.
