@@ -28,8 +28,8 @@ Iniciada em 2026-12-21. Decisões e medições completas em `DECISOES.md` (entra
    - **Cópias das conversas (0.8.2):** a cópia usa o cache MCP da pasta equivalente no projeto original. Instalado pelo Jean em 2026-12-21. Medido depois: uma conversa aberta, só o Pi (84 MB privados no estúdio), nenhum servidor MCP de pé.
 3. **Q4 resolvida em 2026-12-21:** aviso diário (`extensions/atualizacoes.ts`) e atalho `/atualizar` (`prompts/atualizar.md`), sem aplicar nada sozinho. Detalhes no `DECISOES.md`.
 4. **F20 e atualizações feitas em 2026-12-21:** o `agent/mcp.json` instalado executa o Playwright e o CodeGraph do runtime. Playwright MCP 0.0.88 (runtime e global), session-hud 0.11.1 e fast-mode 0.2.3, provados em sessão real, com o painel ao vivo e num PTY. Detalhes no `DECISOES.md`.
-5. **Pi 1.10.0 pronto em 2026-12-21, falta a troca na máquina:** o repositório, o preload (`PI_VERSION`) e os testes estão na 1.10.0, provados com um runtime de teste, e o app está na 0.8.3. O runtime do perfil foi trocado (o 1.8.0 está em `runtime.bak-2026-12-21-pi18`). O Jean instalou o NSIS 0.8.3 no mesmo dia, e a conversa abriu com "motor Pi 1.10.0". Detalhes no `DECISOES.md`.
-6. **Pendente:** um `codegraph serve --mcp` fica órfão depois de uma sessão `-p` (com o Pi 1.8.0 e com o 1.10.0). Falta ver se acontece ao fechar uma aba do Desktop e de onde vem.
+5. **Pi 1.10.0 feito em 2026-12-21 (commit `d6e2f38`):** o repositório, o preload (`PI_VERSION`) e os testes estão na 1.10.0, provados com um runtime de teste, e o app está na 0.8.3. O runtime do perfil foi trocado (o 1.8.0 está em `runtime.bak-2026-12-21-pi18`). O Jean instalou o NSIS 0.8.3 no mesmo dia, e a conversa abriu com "motor Pi 1.10.0". Detalhes no `DECISOES.md`.
+6. **Resolvido em 2026-12-21, sem mudança de código:** o `codegraph serve --mcp --path` que sobrava é o daemon compartilhado do CodeGraph. Ele sai sozinho 300 s depois do último cliente (provado: 305 s), e o Desktop o encerra ao fechar a aba. Detalhes no `DECISOES.md`.
 
 ## Cuidados
 
