@@ -9,7 +9,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
   - [chat/tern-visual-a.md](chat/tern-visual-a.md) e [chat/tern-visual-b.md](chat/tern-visual-b.md): medidas, cores e animações do código-fonte do Tern. A parte B está nos tons Geist e precisa ser convertida para o titanium, conferindo os pixels medidos no CHAT.md.
   - [chat/mapa-rpc.md](chat/mapa-rpc.md): abas atuais, protocolo RPC do Pi e o que muda.
   - Fontes e licenças em `public/fonts/chat/` e `docs/chat/TERN-LICENSE.txt`.
-- Implementado na cópia `estudio/6fe9f50a` (2026-12-22), ainda fora do master:
+- Implementado e no master (2026-12-22), no instalador 0.9.1:
   - Rust: modo RPC em `pty.rs` (`pty_start` com `mode: "rpc"`) e versão do Pi no `init`.
   - Ponte: `preload.cjs`, `bridge.js` e `trail.cjs` tratam o RPC como processo principal.
   - Perfil: `questionnaire-chat.ts`. A extensão instalada foi sincronizada, e a anterior está em `%USERPROFILE%\.pi-estudio\backup-chat-tern\`.
@@ -61,7 +61,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 
 ## Próximo passo
 
-0. Chat estilo Tern: fechar o que está em "Não verificado", sobretudo o lado a lado com o Tern. Depois, Jean revisa e traz a cópia para o master, e o NSIS novo leva tudo.
+0. Chat estilo Tern: fechar o que está em "Não verificado" (seletor, menu de comandos, janela estreita, imagens, `/compact` e `/resume`).
 1. Jean: revisar as cópias das conversas e pedir o commit. Depois, gerar e instalar o NSIS (que leva as pastas do projeto e as cópias) e ver em trabalho real no outro projeto.
 4. Poda do `prompt.md` por modelo (prova tirando um parágrafo por vez) e atalho `/depurar`.
 5. Menores: exemplos de uso nas ferramentas próprias, conferência contra o changelog do Pi a cada atualização, limpeza dos `.bak` do perfil.
