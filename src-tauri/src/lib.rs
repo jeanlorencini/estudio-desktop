@@ -363,6 +363,8 @@ struct InitInfo {
     active_tab: usize,
     /// Versão do Pi do perfil, mostrada no cabeçalho do chat (docs/CHAT.md).
     pi_version: Option<String>,
+    /// Versão deste aplicativo, a mesma do instalador.
+    app_version: String,
 }
 
 /// `version` do package.json do Pi no runtime do perfil (o mesmo que o estudio.cmd executa).
@@ -375,7 +377,7 @@ fn pi_version() -> Option<String> {
 }
 
 #[tauri::command]
-fn init(webview: Webview, state: State<AppState>) -> Result<InitInfo, String> {
+fn init(webview: Webview, app: AppHandle, state: State<AppState>) -> Result<InitInfo, String> {
     ensure_ui(&webview)?;
     let cfg = state.config.lock().unwrap().data.clone();
     Ok(InitInfo {
@@ -392,6 +394,7 @@ fn init(webview: Webview, state: State<AppState>) -> Result<InitInfo, String> {
             .collect(),
         active_tab: cfg.active_tab,
         pi_version: pi_version(),
+        app_version: app.package_info().version.to_string(),
     })
 }
 

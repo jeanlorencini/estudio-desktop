@@ -320,11 +320,13 @@ function disposeTerm(tab) {
 
 // ---- chat de cada aba (docs/CHAT.md): o Pi em --mode rpc, desenhado em src/chat.js
 let piVersion = null;
+let appVersion = null;
 function ensureChat(tab) {
   if (tab.chat) return tab.chat;
   tab.chat = createChat({
     host: termHost,
     piVersion,
+    appVersion,
     send: (obj) => rpcSend(tab, obj),
     hooks: {
       state: (state, kind, message) => applyStatus(tab, { state, kind, message }),
@@ -2835,6 +2837,8 @@ async function boot() {
   await document.fonts.load(`16px ${FONT}`).catch(() => {});
   const info = await invoke("init");
   piVersion = info.piVersion ?? null;
+  appVersion = info.appVersion ?? null;
+  $("welcome-version").textContent = appVersion ? `versão ${appVersion}` : "";
   panelWidth = info.panelWidth;
   setPanel(info.panelVisible);
   applyPanelWidth(panelWidth);

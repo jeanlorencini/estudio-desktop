@@ -192,7 +192,7 @@ const RECENT = 5;
 const exitCodeOf = (text) => Number(/exit(?:ed with)? code (\d+)/i.exec(text ?? "")?.[1] ?? NaN);
 
 // ------------------------------------------------------------------ chat
-export function createChat({ host, send, hooks, piVersion }) {
+export function createChat({ host, send, hooks, piVersion, appVersion }) {
   const root = document.createElement("div");
   root.className = "chat-pane cx";
   root.hidden = true;
@@ -723,7 +723,7 @@ export function createChat({ host, send, hooks, piVersion }) {
   }
 
   function welcomeHtml() {
-    return `<div class="cx-lockup">${LOGO}<div class="cx-mark"><span class="cx-wordmark">Estúdio</span><span class="cx-version">motor Pi${piVersion ? ` ${esc(piVersion)}` : ""}</span></div></div>
+    return `<div class="cx-lockup">${LOGO}<div class="cx-mark"><span class="cx-wordmark">Estúdio</span><span class="cx-version">${appVersion ? `versão ${esc(appVersion)} · ` : ""}motor Pi${piVersion ? ` ${esc(piVersion)}` : ""}</span></div></div>
       <div class="cx-tip">${ico("bulb", "ico tip-ic")}<span>Enter envia. Enquanto o agente trabalha, Enter orienta a resposta e Esc para.</span></div>`;
   }
 
