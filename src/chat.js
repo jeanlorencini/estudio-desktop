@@ -112,8 +112,8 @@ export function shellHtml(cmd) {
 export function dur(ms) {
   if (!(ms >= 0)) return "";
   const s = ms / 1000;
-  if (s < 10) return `${s.toFixed(1).replace(".", ",")}s`;
-  if (s < 60) return `${Math.floor(s)}s`;
+  // Como no Tern: décimos até um minuto, com ponto ("18.2s").
+  if (s < 60) return `${(Math.floor(s * 10) / 10).toFixed(1)}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${Math.floor(s % 60)}s`;
   return `${Math.floor(m / 60)}h ${m % 60}m`;
@@ -187,6 +187,8 @@ function diffStats(diff) {
   }
   return { add, del };
 }
+// Passos que o grupo mostra sobre o último antes de juntar os anteriores (Tern: RECENT + 1).
+const RECENT = 5;
 const exitCodeOf = (text) => Number(/exit(?:ed with)? code (\d+)/i.exec(text ?? "")?.[1] ?? NaN);
 
 // ------------------------------------------------------------------ chat
@@ -199,6 +201,7 @@ export function createChat({ host, send, hooks, piVersion }) {
       <div class="cx-main" role="log" aria-live="polite" aria-relevant="additions"></div>
       <div class="cx-spacer"></div>
     </div>
+    <canvas class="cx-band" aria-hidden="true"></canvas>
     <div class="cx-rail" aria-hidden="true"><div class="cx-thumb"></div><div class="cx-marks"></div></div>
     <button type="button" class="cx-back" data-act="bottom" title="Voltar ao fim"><span class="lbl">Mais recente</span>${ico("down")}</button>
     <div class="cx-dock">
@@ -213,7 +216,7 @@ export function createChat({ host, send, hooks, piVersion }) {
           <div class="cx-meter" hidden><div class="mt-track"><div class="mt-fill"></div></div><span class="mt-lbl"></span><span class="mt-total"></span></div>
           <div class="cx-chips" hidden></div>
           <div class="cx-fold-caption"></div>
-          <div class="cx-line"><textarea rows="1" spellcheck="true" aria-label="Mensagem para o agente"></textarea><div class="cx-ph" aria-hidden="true"></div></div>
+          <div class="cx-line"><textarea rows="1" spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Mensagem para o agente"></textarea><div class="cx-ph" aria-hidden="true"></div></div>
           <div class="cx-slash" role="listbox" hidden></div>
           <div class="cx-bar">
             <button type="button" class="cx-model" data-act="picker" title="Modelo e esforço (Ctrl+M)"><span class="cx-effort" title="Esforço: clique para trocar"></span><span class="cx-model-name">Modelo</span>${ico("chev", "ico chev")}</button>
@@ -245,6 +248,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     pendingUser: null, // mensagem enviada antes de o Pi confirmar
     queue: { steering: [], followUp: [] },
     open: new Set(), // linhas de ferramenta abertas
+    closed: new Set(), // passos ao vivo que a pessoa fechou (não reabrem sozinhos)
     folds: new Map(), // turno → aberto/fechado escolhido pelo usuário
     expanded: new Set(), // blocos de saída mostrados inteiros
     model: null,
@@ -257,6 +261,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     images: [],
     stderr: [],
     ready: false,
+    loaded: false, // a conversa já veio do disco (antes disso não se sabe se está vazia)
     failed: null,
     history: [],
     histAt: -1,
@@ -477,6 +482,8 @@ export function createChat({ host, send, hooks, piVersion }) {
       hooks.ready();
       const [entries] = await Promise.all([request("get_entries").catch(() => null), refreshStats()]);
       if (entries) loadEntries(entries);
+      st.loaded = true;
+      schedule();
       request("get_available_thinking_levels").then((r) => { st.levels = r.levels ?? []; renderBar(); }, () => {});
       request("get_commands").then((r) => { st.commands = r.commands ?? []; }, () => {});
       if (s.isStreaming) {
@@ -638,12 +645,81 @@ export function createChat({ host, send, hooks, piVersion }) {
       blocksOfTurn(t, idx, idx === turns.length - 1 && st.working, items);
     });
     syncKeyed(main, items);
+    setFresh(st.loaded && !turns.length && !st.working && !st.pendingUser);
     renderActivity();
     renderQueue();
     renderDialog();
     tickClocks();
     if (atEnd) scroller.scrollTop = scroller.scrollHeight;
     updateScroll();
+  }
+
+  // ---- conversa vazia (Tern, omp-chat-reader.css): o campo no meio da tela, numa linha nas cores
+  // da marca, com morros de pontos atrás; no primeiro envio ele desce até o rodapé.
+  const band = q(".cx-band");
+  let glideTimer = 0, bandFrame = 0, bandLast = 0;
+  function setFresh(on) {
+    if (root.classList.contains("fresh") === on) return;
+    if (!on) {
+      root.classList.add("glide");
+      clearTimeout(glideTimer);
+      glideTimer = setTimeout(() => root.classList.remove("glide"), 700);
+    }
+    root.classList.toggle("fresh", on);
+    autosize(); // o campo vazio tem três linhas; encaixado, uma
+    if (on) measureFresh();
+    if (on && !bandFrame) bandFrame = requestAnimationFrame(drawBand);
+  }
+  function measureFresh() {
+    root.style.setProperty("--ed-h", `${editor.offsetHeight}px`);
+    root.style.setProperty("--wel-h", `${main.querySelector(".cx-welcome")?.offsetHeight ?? 0}px`);
+  }
+  // Morros em pontos de braile: altura de cada coluna por uma soma de colinas que deriva devagar.
+  const HILLS = [
+    [0.08, 0.17, 70], [0.3, 0.12, 128], [0.45, 0.1, 62], [0.61, 0.045, 140], [0.68, 0.1, 80], [0.86, 0.14, 96],
+  ];
+  function hillAt(f, t) {
+    let h = 0;
+    for (const [c, w, a] of HILLS) {
+      const d = (f - c - Math.sin(t / 9000 + c * 7) * 0.012) / w;
+      h = Math.max(h, a * Math.exp(-d * d));
+    }
+    return h + 16 + Math.sin(f * 40 + t / 1400) * 2;
+  }
+  function drawBand(now) {
+    bandFrame = 0;
+    if (disposed || !root.classList.contains("fresh") || root.hidden) return;
+    const still = reduced();
+    if (!still && now - bandLast < 100) {
+      bandFrame = requestAnimationFrame(drawBand);
+      return;
+    }
+    bandLast = now;
+    const dpr = window.devicePixelRatio || 1;
+    const w = band.clientWidth, h = band.clientHeight;
+    if (band.width !== Math.round(w * dpr) || band.height !== Math.round(h * dpr)) {
+      band.width = Math.round(w * dpr);
+      band.height = Math.round(h * dpr);
+    }
+    const g = band.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "#e8ecf4";
+    const step = 4, t = still ? 0 : now;
+    for (let ix = 0, x = 0; x < w; ix++, x += step) {
+      const f = x / Math.max(1, w);
+      const edge = Math.min(1, f / 0.12, (1 - f) / 0.12);
+      if (edge <= 0) continue;
+      const top = Math.min(h - 2, hillAt(f, t));
+      for (let iy = 0, y = 0; y < top; iy++, y += step) {
+        const near = top - y < step * 1.5; // a borda do morro: linha mais clara
+        if (!near && (ix + iy) % 2) continue;
+        const a = near ? 0.3 : 0.08 + 0.2 * (1 - y / top);
+        g.globalAlpha = a * edge;
+        g.fillRect(Math.round(x), Math.round(h - 1 - y), 1.2, 1.2);
+      }
+    }
+    if (!still) bandFrame = requestAnimationFrame(drawBand);
   }
 
   function welcomeHtml() {
@@ -679,26 +755,40 @@ export function createChat({ host, send, hooks, piVersion }) {
       const userAt = u?.timestamp ?? 0;
       const endAt = t.items.length ? Math.max(...t.items.map((m) => m.timestamp ?? 0)) : 0;
       const ms = live ? Date.now() - (st.workStart || userAt) : endAt && userAt ? endAt - userAt : null;
-      const open = st.folds.get(idx) ?? live;
-      const failed = tools.some((x) => x.state === "error");
+      // Como no Tern (fold.rs): o grupo mostra os 5 últimos passos, trabalhando ou não, e junta os
+      // anteriores numa linha "+N" só quando são 2 ou mais. Clicar no título mostra todos.
+      const all = st.folds.get(idx) === true;
       const label = live ? "Processando" : ms != null && ms >= 0 ? `Processou por ${dur(ms)}` : "Processou";
+      // Enquanto o agente trabalha, o último passo aparece inteiro (menos a pergunta, que tem o cartão
+      // dela sobre o campo); quando ele termina, vira linha.
+      // Se o último é a pergunta, aparece inteiro o passo antes dela (como no Tern, onde a pergunta não é passo).
+      let nowAt = steps.length - 1;
+      if (live && steps[nowAt]?.kind === "tool" && steps[nowAt].call.name === "questionnaire") nowAt--;
+      const nowStep = live ? steps[nowAt] : null;
+      const nowId = !nowStep ? null : nowStep.kind === "tool" ? (nowStep.call.name === "questionnaire" ? null : nowStep.call.id) : `th${idx}-${nowAt}`;
       const lines = [];
+      const toolsAt = [];
       let toolIdx = 0;
       steps.forEach((s, i) => {
-        if (s.kind === "tool") lines.push(lineSpec(tools[toolIdx++]));
-        else if (s.kind === "thinking") lines.push(thinkSpec(s, idx, i));
+        if (s.kind === "tool") {
+          const x = tools[toolIdx++];
+          toolsAt.push([i, x]);
+          lines.push(lineSpec(x, x.id === nowId));
+        } else if (s.kind === "thinking") lines.push(thinkSpec(s, idx, i, `th${idx}-${i}` === nowId && s.live));
         else lines.push({ key: `x${s.key}`, cls: "cx-step cx-step-text md", html: mdHtml(s.text) });
       });
-      const icons = [...new Set(tools.map((x) => toolLook(x.name)[0]))].slice(0, 4);
-      const head = `<span class="cx-work-label${live ? " cx-shimmer" : ""}">${esc(label)}</span>${failed && !open ? `<span class="cx-work-fail" title="Um passo falhou">${ico("x")}</span>` : ""}<span class="cx-chev">${ico("chev")}</span>`;
-      const more = !open && tools.length ? `<div class="cx-work-more" data-act="fold" data-turn="${idx}">${icons.map((n) => `<span class="ic">${ico(n)}</span>`).join("")}<span class="n">${tools.length} ${tools.length === 1 ? "passo" : "passos"}</span></div>` : "";
+      const held = all || lines.length - RECENT < 2 ? 0 : lines.length - RECENT;
+      const heldTools = toolsAt.filter(([i]) => i < held).map(([, x]) => x);
+      const icons = [...new Set(heldTools.map((x) => toolLook(x.name)[0]))].slice(0, 4);
+      const head = `<span class="cx-work-label${live ? " cx-shimmer" : ""}">${esc(label)}</span><span class="cx-chev">${ico("chev")}</span>`;
+      const more = held ? `<div class="cx-work-more" data-act="fold" data-turn="${idx}" role="button" tabindex="0" title="Mostrar todos os passos">${icons.map((n) => `<span class="ic">${ico(n)}</span>`).join("")}<span class="n">+${held}</span></div>` : "";
       items.push({
         key: `w${idx}`,
-        cls: `cx-block cx-work${open ? " open" : ""}${live ? " live" : ""}`,
+        cls: `cx-block cx-work${all ? " open" : ""}${live ? " live" : ""}`,
         parts: [
-          { cls: "cx-work-head", html: head, attrs: { "data-act": "fold", "data-turn": String(idx), role: "button", tabindex: "0", "aria-expanded": String(!!open) } },
+          { cls: "cx-work-head", html: head, attrs: { "data-act": "fold", "data-turn": String(idx), role: "button", tabindex: "0", "aria-expanded": String(all) } },
           { cls: "cx-work-more-wrap", html: more },
-          { cls: "cx-lines", items: open ? lines : [] },
+          { cls: "cx-lines", items: lines.slice(held) },
         ],
       });
     }
@@ -710,9 +800,12 @@ export function createChat({ host, send, hooks, piVersion }) {
     }
   }
 
-  function thinkSpec(s, turn, i) {
+  // Passo aberto: o que a pessoa abriu, ou o passo ao vivo que ela não fechou.
+  const isOpen = (id, now) => st.open.has(id) || (now && !st.closed.has(id));
+
+  function thinkSpec(s, turn, i, now = false) {
     const key = `th${turn}-${i}`;
-    const open = st.open.has(key);
+    const open = isOpen(key, now);
     return {
       key,
       cls: `cx-step cx-think${open ? " open" : ""}`,
@@ -720,9 +813,9 @@ export function createChat({ host, send, hooks, piVersion }) {
     };
   }
 
-  function lineSpec(x) {
+  function lineSpec(x, now = false) {
     const [icon, label] = toolLook(x.name);
-    const open = st.open.has(x.id);
+    const open = isOpen(x.id, now);
     let stat = "";
     if (x.name === "edit" || x.name === "write") {
       const d = diffStats(x.details?.diff);
@@ -751,8 +844,9 @@ export function createChat({ host, send, hooks, piVersion }) {
   function runBoxHtml({ id, command, out, state, code, cancelled }) {
     const tone = state === "running" ? "pending" : state === "error" ? "error" : "success";
     const cmd = clamp(`${id}:c`, command, 6, false);
-    const o = clamp(`${id}:o`, out, 10, true);
-    const word = state === "error" ? (cancelled ? "Cancelado" : `Código de saída ${code ?? 1}`) : "";
+    // O Pi encerra a saída com "Command exited with code N"; o rótulo vermelho já diz isso.
+    const o = clamp(`${id}:o`, String(out ?? "").replace(/\s*Command exited with code \d+\s*$/i, ""), 10, true);
+    const word = state === "error" ? (cancelled ? "cancelado" : `código de saída ${code ?? 1}`) : "";
     const pill = (key, c) => `<button type="button" class="cx-pill${c.full ? " open" : ""}" data-act="expand" data-id="${esc(key)}">${c.full ? "Recolher" : "Expandir"}${ico("chev")}</button>`;
     return `<div class="cx-run" data-tone="${tone}">
       <div class="cx-run-cmd${cmd.cut ? " cut" : ""}"><pre>${shellHtml(cmd.text)}</pre>${cmd.long && !o.long ? pill(`${id}:c`, cmd) : ""}</div>
@@ -784,7 +878,7 @@ export function createChat({ host, send, hooks, piVersion }) {
   }
   function tickClocks() {
     const now = Date.now();
-    for (const el of root.querySelectorAll("[data-since]")) setText(el, dur(now - +el.dataset.since).replace(/,\d/, ""));
+    for (const el of root.querySelectorAll("[data-since]")) setText(el, dur(now - +el.dataset.since));
   }
 
   // ---- base: processando, comandos, fila
@@ -798,7 +892,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     }
     const running = [...st.tools.entries()].filter(([, t]) => !t.end);
     const label = st.activity ?? (st.dialogs.length ? "Esperando sua resposta" : "Processando");
-    const el = dur(Date.now() - st.workStart).replace(/,\d/, "");
+    const el = dur(Date.now() - st.workStart);
     if (act._label !== label || !act.firstChild) {
       act._label = label;
       setHtml(act, `<div class="cx-working"><span class="cx-spinner">${spindle()}</span><span class="el"></span><span class="sep"></span><span class="lbl cx-shimmer">${esc(label)}</span></div>`);
@@ -1269,7 +1363,8 @@ export function createChat({ host, send, hooks, piVersion }) {
   function renderDialog() {
     const d = st.dialogs[0];
     editor.classList.toggle("folded", !!d);
-    setText(q(".cx-fold-caption"), d ? (st.name ? `“${st.name}”` : "Responda acima para o agente continuar") : "");
+    // Como no Tern: a pílula mostra o título da conversa (o nome dado, senão a primeira mensagem).
+    setText(q(".cx-fold-caption"), d ? st.name || oneLine(st.history[0] ?? "", 120) || "Responda acima para o agente continuar" : "");
     if (!d) {
       if (!dialogEl.hidden) {
         dialogEl.hidden = true;
@@ -1307,9 +1402,18 @@ export function createChat({ host, send, hooks, piVersion }) {
       })
       .join("");
   }
+  // Como no Tern: as opções, "Escrever outra coisa" e um campo de nota sempre à vista. A nota
+  // vale sozinha (outra resposta) ou junto da opção escolhida.
   function answered(d, qid) {
-    const a = d.answers.get(qid);
-    return !!a && (a.index != null || !!(a.text ?? "").trim());
+    return d.answers.get(qid)?.index != null || !!(d.other.get(qid) ?? "").trim();
+  }
+  function payload(d, x) {
+    const a = d.answers.get(x.id);
+    const note = x.allowOther !== false ? (d.other.get(x.id) ?? "").trim() : "";
+    if (!note) return a?.index != null ? { id: x.id, index: a.index } : { id: x.id };
+    if (a?.index == null) return { id: x.id, text: note };
+    const o = x.options[a.index - 1];
+    return { id: x.id, text: `${typeof o === "string" ? o : o?.label}. Nota: ${note}` };
   }
   function dialogHtml(d) {
     const btn = (actName, label, tone = "", extra = "") => `<button type="button" class="cx-btn${tone ? ` ${tone}` : ""}" data-act="${actName}" ${extra}>${esc(label)}</button>`;
@@ -1324,17 +1428,18 @@ export function createChat({ host, send, hooks, piVersion }) {
               .map((x, i) => `<button type="button" role="tab" class="${i === d.cur ? "on" : ""}" data-act="qtab" data-i="${i}" aria-selected="${i === d.cur}">${answered(d, x.id) ? ico("check", "ico ok") : ""}${esc(x.label || `P${i + 1}`)}</button>`)
               .join("")}</div>`
           : "";
-      const chosen = ans?.index != null ? ans.index - 1 : ans?.text != null ? otherIdx : -1;
+      const chosen = ans?.index != null ? ans.index - 1 : ans?.other ? otherIdx : -1;
       let rows = optRows(cur.options, d.sel, chosen, d.cur);
+      let note = "";
       if (cur.allowOther !== false) {
         const on = chosen === otherIdx;
-        rows += `<div class="cx-opt other${d.sel === otherIdx ? " sel" : ""}${on ? " on" : ""}" role="radio" aria-checked="${on}" data-act="opt" data-i="${otherIdx}" data-q="${d.cur}"><span class="mark"></span><span class="lb">Escrever outra coisa</span></div>`;
-        if (on) rows += `<div class="cx-other"><input type="text" data-focus="other" data-autofocus placeholder="Sua resposta" value="${esc(d.other.get(cur.id) ?? "")}" aria-label="Sua resposta"></div>`;
+        rows += `<div class="cx-opt other${d.sel === otherIdx ? " sel" : ""}${on ? " on" : ""}" role="radio" aria-checked="${on}" data-act="opt" data-i="${otherIdx}" data-q="${d.cur}"><span class="mark"></span><span class="lb">Escrever outra coisa</span><span class="dt">Dê outra resposta no campo de nota.</span></div>`;
+        note = `<label class="cx-note-field"><span>Resposta adicional ou nota</span><input type="text" data-focus="other" ${on ? "data-autofocus" : ""} placeholder="Digite sua resposta" value="${esc(d.other.get(cur.id) ?? "")}"></label>`;
       }
       const last = d.cur === qs.length - 1;
-      const ok = last ? qs.every((x) => answered(d, x.id)) : answered(d, cur.id);
-      return `<div class="cx-sheet" tabindex="-1" data-focus="sheet" ${chosen === otherIdx ? "" : "data-autofocus"}>${tabs}<div class="cx-sheet-body"><div class="cx-q">${mdHtml(cur.prompt)}</div><div class="cx-opts" role="radiogroup">${rows}</div></div>
-        <div class="cx-actions"><span class="hint">↑↓ escolhe · Enter ${last ? "envia" : "avança"} · Esc cancela</span>${btn("dcancel", "Cancelar")}${btn(last ? "dsubmit" : "dnext", last ? "Enviar" : "Próxima", "accent", ok ? "" : "disabled")}</div></div>`;
+      const decline = cur.allowOther !== false ? btn("ddecline", "Recusar", "", 'title="Dizer ao agente que você prefere não responder"') : "";
+      return `<div class="cx-sheet" tabindex="-1" data-focus="sheet" ${chosen === otherIdx ? "" : "data-autofocus"}>${tabs}<div class="cx-sheet-body"><div class="cx-q">${mdHtml(cur.prompt)}</div><div class="cx-opts" role="radiogroup" aria-label="Opções (↑↓ escolhe, 1 a 9 marca)">${rows}</div>${note}</div>
+        <div class="cx-actions">${d.warn ? `<span class="hint warn" role="alert">${esc(d.warn)}</span>` : ""}${decline}${btn("dcancel", "Cancelar", "", 'title="Fechar sem responder (Esc)"')}${btn(last ? "dsubmit" : "dnext", last ? "Enviar" : "Próxima", "accent", `title="${last ? "Enviar" : "Ir para a próxima pergunta"} (Enter)"`)}</div></div>`;
     }
     if (d.method === "select")
       return `<div class="cx-sheet" tabindex="-1" data-autofocus><div class="cx-sheet-body"><div class="cx-q">${mdHtml(d.title)}</div><div class="cx-opts" role="radiogroup">${optRows(d.options, d.sel, -1, 0)}</div></div><div class="cx-actions"><span class="hint">↑↓ escolhe · Enter confirma · Esc cancela</span>${btn("dcancel", "Cancelar")}</div></div>`;
@@ -1347,19 +1452,30 @@ export function createChat({ host, send, hooks, piVersion }) {
     if (d.method === "select") return answer(d, { value: d.options[i] });
     const cur = d.questions[d.cur];
     d.sel = i;
-    if (i === cur.options.length) d.answers.set(cur.id, { text: d.other.get(cur.id) ?? "" });
-    else d.answers.set(cur.id, { index: i + 1 });
+    d.warn = "";
+    if (i === cur.options.length) {
+      d.answers.set(cur.id, { other: true });
+      schedule();
+      requestAnimationFrame(() => dialogEl.querySelector('[data-focus="other"]')?.focus());
+      return;
+    }
+    d.answers.set(cur.id, { index: i + 1 });
+    d.warn = "";
     schedule();
   }
   function submitQuestions(d) {
-    if (!d.questions.every((x) => answered(d, x.id))) {
-      note("Responda todas as perguntas antes de enviar.", "warn");
+    const missing = d.questions.findIndex((x) => !answered(d, x.id));
+    if (missing >= 0) {
+      // Enviar fica sempre azul, como no Tern; sem resposta, leva à pergunta que falta.
+      d.cur = missing;
+      d.warn = "Escolha uma opção ou escreva uma nota.";
+      schedule();
       return;
     }
-    answer(d, { value: JSON.stringify(d.questions.map((x) => ({ id: x.id, ...d.answers.get(x.id) }))) });
+    answer(d, { value: JSON.stringify(d.questions.map((x) => payload(d, x))) });
   }
   function nextQuestion(d) {
-    if (!answered(d, d.questions[d.cur].id)) return;
+    if (!answered(d, d.questions[d.cur].id)) return submitQuestions(d);
     if (d.cur === d.questions.length - 1) return submitQuestions(d);
     d.cur++;
     d.sel = 0;
@@ -1371,7 +1487,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     if (d.method === "questions" && e.target.dataset.focus === "other") {
       const cur = d.questions[d.cur];
       d.other.set(cur.id, e.target.value);
-      d.answers.set(cur.id, { text: e.target.value });
+      d.warn = "";
       schedule();
     } else if (e.target.dataset.focus === "field") d.text = e.target.value;
   });
@@ -1664,8 +1780,14 @@ export function createChat({ host, send, hooks, piVersion }) {
       }
       case "line": {
         const id = t.dataset.id;
-        if (st.open.has(id)) st.open.delete(id);
-        else st.open.add(id);
+        const shown = t.getAttribute("aria-expanded") === "true";
+        if (shown) {
+          st.open.delete(id);
+          st.closed.add(id);
+        } else {
+          st.closed.delete(id);
+          st.open.add(id);
+        }
         schedule();
         break;
       }
@@ -1728,6 +1850,10 @@ export function createChat({ host, send, hooks, piVersion }) {
         break;
       case "dcancel":
         if (d) answer(d, { cancelled: true });
+        break;
+      case "ddecline":
+        // Recusar: o agente recebe "prefiro não responder" em cada pergunta e segue.
+        if (d) answer(d, { value: JSON.stringify(d.questions.map((x) => ({ id: x.id, text: "Prefiro não responder." }))) });
         break;
       case "dnext":
         if (d) nextQuestion(d);
@@ -1865,11 +1991,16 @@ export function createChat({ host, send, hooks, piVersion }) {
     root.style.setProperty("--dock-h", `${h}px`);
     spacer.style.height = `${h + 8}px`;
     if (pk.open) placePicker();
+    if (root.classList.contains("fresh")) {
+      measureFresh();
+      if (!bandFrame) bandFrame = requestAnimationFrame(drawBand);
+    }
     if (following && scroller.clientHeight) scroller.scrollTop = scroller.scrollHeight;
     updateScroll();
   });
   ro.observe(dock);
   ro.observe(root);
+  ro.observe(editor);
   ro.observe(main); // a conversa cresce depois do desenho (fontes, imagens, cartões abrindo)
 
   // Relógio: tempo do "Processando" e dos comandos em execução.
@@ -1877,7 +2008,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     if (!st.working || root.hidden) return;
     renderActivity();
     tickClocks();
-  }, 1000);
+  }, 100); // décimos, como no Tern: só textos mudam
 
   // ---- fim do processo
   function exited({ code, startup, retrying, crashed }) {
@@ -1912,7 +2043,7 @@ export function createChat({ host, send, hooks, piVersion }) {
     decoder = new TextDecoder();
     carry = "";
     following = true;
-    Object.assign(st, { streaming: null, working: false, activity: null, pendingUser: null, queue: { steering: [], followUp: [] }, dialogs: [], ready: false, failed: null, stderr: [], models: null });
+    Object.assign(st, { streaming: null, working: false, activity: null, pendingUser: null, queue: { steering: [], followUp: [] }, dialogs: [], ready: false, loaded: false, failed: null, stderr: [], models: null });
     st.tools.clear();
     failEl.hidden = true;
     q(".cx-notes").replaceChildren();
@@ -1922,6 +2053,8 @@ export function createChat({ host, send, hooks, piVersion }) {
 
   function dispose() {
     disposed = true;
+    cancelAnimationFrame(bandFrame);
+    clearTimeout(glideTimer);
     clearInterval(ticker);
     cancelAnimationFrame(frame);
     ro.disconnect();

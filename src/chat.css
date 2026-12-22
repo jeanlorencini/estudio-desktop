@@ -51,6 +51,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  container-type: size; /* a conversa vazia se mede pela altura do painel (cqh) */
   background: var(--cx-bg);
   color: var(--t1);
   font: 400 13px/18px var(--sans);
@@ -251,7 +252,7 @@
 .cx-run > * + * { box-shadow: inset 0 1px 0 var(--l1); }
 .cx-run pre { margin: 0; font: 12px/17px var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--t1); }
 .cx-run-cmd.cut pre { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 37px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 37px), transparent); }
-.cx-run-out pre { color: var(--t3); }
+.cx-run-out pre { color: var(--t1); }
 .cx-run-out.cut pre { -webkit-mask-image: linear-gradient(0deg, #000 calc(100% - 37px), transparent); mask-image: linear-gradient(0deg, #000 calc(100% - 37px), transparent); }
 .cx-run-cmd:has(> .cx-pill) { padding-bottom: 16px; }
 .cx-run-out:has(> .cx-pill) { padding-top: 16px; }
@@ -511,11 +512,11 @@
 /* campo dobrado sob uma pergunta: pílula de 36 px */
 .cx-editor.folded { min-height: 36px; padding: 6px 12px 6px 18px; gap: 0; background: rgb(40 44 52 / 72%); }
 .cx-editor.folded > :is(.cx-line, .cx-chips, .cx-meter, .cx-slash) { display: none; }
-.cx-editor.folded > .cx-fold-caption { display: block; position: absolute; left: 18px; right: 120px; top: 50%; translate: 0 -50%; font: 13px/1 var(--sans); letter-spacing: -0.006em; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; animation: cx-fade .18s var(--ease); }
+.cx-editor.folded > .cx-fold-caption { display: block; position: absolute; left: 18px; right: 18px; top: 50%; translate: 0 -50%; font: 500 13px/1 var(--sans); letter-spacing: -0.006em; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; animation: cx-fade .18s var(--ease); }
 .cx-editor.folded .cx-bar { min-height: 24px; margin: 0 -2px 0 -8px; }
 .cx-editor.folded .cx-bar > :is(.cx-model, .cx-mode, .cx-extras) { visibility: hidden; }
-.cx-editor.folded :is(.cx-send, .cx-stop) { width: 24px; height: 24px; }
-.cx-editor.folded .cx-stop::before { left: 7.5px; top: 7.5px; width: 9px; height: 9px; }
+/* como no Tern, a pílula só traz o título: a resposta é no cartão acima */
+.cx-editor.folded :is(.cx-send, .cx-stop) { display: none; }
 
 /* ---------------------------------------------------------------- pergunta encaixada */
 .cx-dialog {
@@ -553,14 +554,17 @@
 .cx-opt.other .lb { color: var(--t2); }
 .cx-opt .rec { margin-left: auto; height: 20px; padding: 0 8px; border-radius: 999px; font: 500 12px/20px var(--sans); color: var(--t2); box-shadow: inset 0 0 0 1px var(--l2); flex: none; }
 .cx-opt .dt { order: 9; flex: 1 0 100%; font: 13px/18px var(--sans); color: var(--t3); }
-.cx-other { padding: 2px 0 2px 26px; }
-.cx-other input, .cx-field input, .cx-field textarea {
+.cx-note-field { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.cx-note-field > span { font: 600 14px/1.4 var(--sans); letter-spacing: -0.012em; color: var(--t1); }
+.cx-note-field input, .cx-field input, .cx-field textarea {
   width: 100%; padding: 8px 12px; border: 0; border-radius: 6px; outline: 0; background: rgb(7 7 9 / 60%); box-shadow: inset 0 0 0 1px var(--l1);
   font: 14px/20px var(--sans); color: var(--t1); caret-color: var(--accent); resize: vertical;
 }
-.cx-other input:focus, .cx-field :is(input, textarea):focus { box-shadow: inset 0 0 0 1px var(--accent-ring); }
+.cx-note-field input::placeholder { color: var(--t4); }
+.cx-note-field input:focus, .cx-field :is(input, textarea):focus { box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .cx-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 10px 9px 16px; box-shadow: inset 0 1px 0 var(--l1); flex-wrap: wrap; }
 .cx-actions .hint { margin-right: auto; font: 12px/1 var(--sans); color: var(--t4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cx-actions .hint.warn { color: var(--warn); white-space: normal; animation: cx-note-in .22s var(--out) both; }
 .cx-btn {
   flex: none; height: 30px; padding: 0 12px; border-radius: 6px; font: 500 13px/1 var(--sans); color: var(--t1); background: var(--fill-2); user-select: none;
   transition: background-color .15s var(--ease), transform .3s var(--out);
@@ -644,6 +648,42 @@
 .cx-fail-card .cx-actions { margin: 4px -20px 0; padding: 10px 12px; }
 
 /* ---------------------------------------------------------------- janela estreita e movimento reduzido */
+/* ---------------------------------------------------------------- conversa vazia (Tern) */
+.cx-band { position: absolute; left: 0; right: 0; top: calc(50cqh - 150px); z-index: 1; width: 100%; height: 150px; pointer-events: none; opacity: 0; transition: opacity .4s var(--ease); }
+.cx.fresh .cx-band { opacity: 1; animation: cx-fade .6s var(--out) .2s backwards; }
+.cx.fresh .cx-scroll { overflow: hidden; }
+.cx.fresh .cx-spacer { height: 0 !important; }
+/* a marca fica logo acima do campo, que está no meio do painel */
+.cx-main { transition: padding-top 0s; }
+.cx.fresh .cx-main { padding-top: max(16px, calc(50cqh - var(--ed-h, 136px) / 2 - 64px - var(--wel-h, 120px))); }
+.cx.glide .cx-main { transition: padding-top .6s cubic-bezier(.3, 1.15, .4, 1); }
+.cx.fresh .cx-tip { animation-delay: .4s; }
+.cx-dock { transition: transform 0s; }
+.cx.fresh .cx-dock { transform: translateY(calc(-50cqh + 10px + var(--ed-h, 136px) / 2)); }
+.cx.glide .cx-dock { transition: transform .6s cubic-bezier(.3, 1.15, .4, 1); }
+.cx.fresh .cx-dock::before, .cx.fresh .cx-meter { display: none; }
+.cx.fresh .cx-editor { padding: 18px 14px 12px 22px; border-radius: 26px; }
+.cx.fresh .cx-line textarea { min-height: 66px; }
+.cx-stack { position: relative; }
+/* a linha do horizonte nas cores da marca, atrás do campo, com o brilho violeta e uma luz que passa */
+.cx-stack::before, .cx-stack::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: -1; pointer-events: none;
+  opacity: 0; transform: scaleX(.6); transition: opacity .45s var(--ease), transform .6s var(--ease);
+}
+.cx-stack::before { height: 28px; margin-top: -14px; background: radial-gradient(50% 50% at 50% 50%, rgb(168 106 244 / 30%), transparent); }
+.cx-stack::after {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat, linear-gradient(90deg, transparent, #ff5ec4 26%, #a86af4 42%, #00d4ff 58%, #00b4ff 74%, transparent);
+  background-size: 22% 100%, 100% 100%; background-position: -40% 0, 0 0;
+}
+.cx.fresh .cx-stack::before, .cx.fresh .cx-stack::after { top: calc(50% - 5px); opacity: 1; transform: none; animation: cx-horizon 1.1s var(--out) both; }
+.cx.fresh .cx-stack::after { animation: cx-horizon 1.1s var(--out) both, cx-sweep 1.8s var(--ease) .5s both; }
+@keyframes cx-horizon { from { opacity: 0; transform: scaleX(0); } }
+@keyframes cx-sweep { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
+/* as cores florescem uma vez sob o campo e somem */
+.cx.fresh .cx-editor::before { content: ""; position: absolute; inset: auto 10% -18px; z-index: -1; height: 44px; pointer-events: none; background: conic-gradient(from 0deg, #ff5ec4, #a86af4, #00d4ff, #00b4ff, #ff5ec4); filter: blur(26px); opacity: 0; animation: cx-aurora .9s var(--out) .1s backwards; }
+@keyframes cx-aurora { from { opacity: .3; } to { opacity: 0; } }
+
 @media (max-width: 560px) {
   .cx-main { padding: 16px 10px 0; gap: 16px; }
   .cx-editor { width: calc(100% - 12px); padding: 12px 10px 8px 14px; border-radius: 18px; }
@@ -651,7 +691,7 @@
   .cx-mode-t { display: none; }
   .cx-bubble { max-width: 96%; }
   .cx-wordmark { font-size: 32px; }
-  .cx-actions .hint { display: none; }
+  .cx-actions .hint:not(.warn) { display: none; }
   .cx-back { right: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
