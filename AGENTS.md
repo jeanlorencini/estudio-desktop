@@ -29,6 +29,10 @@ Regras do próprio Estúdio, sem equivalente no OhMyGame:
 
 Veja em `DECISOES.md`, "Revisão contra o OhMyGame", o item de 2026-12-06 sobre a regra de Cloudflare/BgDesk. Ele mostra a análise esperada: o que está alinhado, os riscos de desvio e a correção aplicada.
 
+## Repositório público: nada pessoal
+
+Este repositório é público. Não commite usuário do Windows ou caminhos pessoais, nomes de outros projetos do Jean, conteúdo de conversas ou notas dele, e-mail, rede, chaves ou capturas que mostrem isso. Escreva "outro projeto", `%USERPROFILE%` e exemplos inventados. Rascunhos com esse conteúdo ficam em `.estudio/privado/`, que o Git ignora. Confira o diff e as imagens antes de um push.
+
 ## Ao terminar uma mudança
 
 Diga ao Jean, no resumo final, se ele precisa fazer algo para a mudança valer: abrir uma aba ou conversa nova (mudança no perfil: prompt, skills, extensões ou `agent/mcp.json`), reiniciar o Estúdio Desktop ou instalar o instalador NSIS novo (mudança no app), ou rodar o setup de novo. Se não precisar de nada, diga isso também.

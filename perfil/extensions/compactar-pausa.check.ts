@@ -1,4 +1,4 @@
-// Rode: node C:\Users\voce\.pi-estudio\extensions\compactar-pausa.check.ts
+// Rode: node %USERPROFILE%\.pi-estudio\extensions\compactar-pausa.check.ts
 import assert from "node:assert/strict";
 import { FOCUS_MAX_CHARS, focusInstructions, lastAssistantAt, MIN_TOKENS, PAUSE_MS, shouldCompactAfterPause } from "./compactar-pausa-core.ts";
 import { wire } from "./compactar-pausa.ts";

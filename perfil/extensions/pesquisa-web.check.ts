@@ -1,4 +1,4 @@
-// Rode: node C:\Users\voce\.pi-estudio\extensions\pesquisa-web.check.ts
+// Rode: node %USERPROFILE%\.pi-estudio\extensions\pesquisa-web.check.ts
 import assert from "node:assert/strict";
 import { bridgeBlocked, buildRequest, DEFAULT_MODEL, endpoint, EXA_MCP, formatAnswer, hasCliproxy, JINA, makeTool, MAX_FETCHES, MAX_PLATFORM, MAX_SEARCHES, MAX_TOOL_CHARS, platformArgs, reachAt, reachEnv, youtubeJsAt, youtubeJsFrom } from "./pesquisa-web-core.ts";
 
