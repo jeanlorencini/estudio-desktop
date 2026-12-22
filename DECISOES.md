@@ -22,6 +22,20 @@ Escolhas técnicas do Estúdio Desktop, com o motivo de cada uma. As decisões d
 - **O redimensionamento da PTY espera 80 ms** e, durante o arrasto do divisor, o terminal só é reajustado no fim. Cada redimensionamento faz o pi redesenhar a tela inteira.
 - `pty_start` e `pty_write` são assíncronos, e a sessão antiga é encerrada numa thread separada: uma colagem grande ou um ConPTY lento não congelam a janela.
 
+## Chat estilo Tern (2026-12-21)
+
+- **O chat é o padrão, e o terminal fica a um clique na mesma aba.** O Jean escolheu isso no lugar de duas alternativas: usar só o chat, ou só aproximar o tema do terminal. O Pi continua sendo o motor, em `--mode rpc`, como o Tern faz com o Codex via ACP. Manter o terminal não duplica recursos, porque quem desenha a tela dele é o próprio Pi. Ele também serve de saída quando uma extensão ou versão do Pi depender de tela de terminal. A troca de modo é sequencial e reaproveita o fluxo de soltar e retomar a aba, porque o Pi não trava o arquivo da sessão (prova no [mapa](docs/chat/mapa-rpc.md), §3).
+- **Referência visual a partir do código-fonte do Tern (MIT)**, com o tema titanium escuro e o estilo Reader, confirmados pelos pixels dos prints do Jean. As fontes Geist e Ioskeley Mono (OFL) vêm do repositório do Tern. Detalhes em [docs/CHAT.md](docs/CHAT.md).
+- **Implementação (2026-12-22).**
+  - O RPC ficou dentro de `pty.rs`, como um segundo modo da mesma sessão, e não num `rpc.rs` à parte. Geração, encerramento, OSC e eventos já existiam ali e servem aos dois modos.
+  - A pergunta (`questionnaire`) no chat usa o diálogo `input` do protocolo, com o JSON das perguntas no `placeholder`. Assim o Pi não precisa mudar, e o celular continua respondendo em paralelo.
+  - Os relatórios do preload saem pelo stderr no RPC, porque o stdout é do protocolo.
+  - O redesenho a cada segundo trocava os elementos da conversa e engolia o primeiro clique numa linha. Agora só o texto dos relógios muda.
+  - A rolagem só deixa de acompanhar o fim quando a pessoa rola (roda, toque, teclado ou trilho). Redimensionar ou esconder a janela também dispara rolagem e jogava a conversa para o topo.
+  - O menu de comandos é opaco. Ele fica dentro do campo, que já desfoca o fundo, e um desfoque aninhado não alcança a conversa, então o texto de trás aparecia nítido.
+  - Enter num comando que não pede argumento (`/model`, `/new`, `/copy`…) executa na hora; Tab só completa.
+  - Prova no BgDesk com o Pi real (build de depuração e perfil de teste), registrada no [ESTADO](docs/ESTADO.md).
+
 ## Painel da sessão
 
 O painel mostra **a tela que o agente desta sessão está usando agora**: o navegador do Playwright ou a camada do BgDesk desta sessão. A análise com as skills, as medições e as opções estão em [docs/PAINEL.md](docs/PAINEL.md). As decisões de produto 6 a 8, no fim, definem o comportamento.

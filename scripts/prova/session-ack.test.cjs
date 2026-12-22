@@ -80,6 +80,24 @@ test('a ponte não emite confirmação nem invalidação em JSON, RPC ou print, 
   } finally { if (env === undefined) delete process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED; else process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = env; }
 });
 
+test('no chat (RPC) aberto pelo Desktop, a confirmação sai só no modo rpc', async () => {
+  const { bindBridge } = await import(pathToFileURL(path.join(root, 'bridge.js')));
+  const dir = fs.realpathSync.native(os.tmpdir()), reports = [], handlers = new Map();
+  const env = process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED;
+  try {
+    const api = { on: (name, fn) => handlers.set(name, fn), getCommands: () => [], registerTool() {}, registerCommand() {} };
+    bindBridge(api, { folder: dir, storeDir: dir, mcp: false, mode: 'rpc', reportAddons: (...args) => reports.push(args) },
+      { projectChoices: () => ({}), loadProject: () => ({ revision: 0, skills: [], servers: [], native: [] }) }, {});
+    for (const mode of ['tui', 'json', 'print']) {
+      const ctx = { mode, cwd: dir, isProjectTrusted: () => true, ui: { notify() {}, addAutocompleteProvider() {} } };
+      handlers.get('session_shutdown')({}, ctx);
+    }
+    assert.deepEqual(reports, []);
+    handlers.get('session_shutdown')({}, { mode: 'rpc', cwd: dir, isProjectTrusted: () => true, ui: { notify() {} } });
+    assert.deepEqual(reports, [[null, false]]);
+  } finally { if (env === undefined) delete process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED; else process.env.ESTUDIO_ADDON_PARENT_UNTRUSTED = env; }
+});
+
 function installedPi() {
   // ESTUDIO_TEST_PI_MODULES: o node_modules de um Pi novo, para provar a troca antes de instalar.
   const name = '@earendil-works/pi-coding-agent', dirs = [...(process.env.ESTUDIO_TEST_PI_MODULES ? [process.env.ESTUDIO_TEST_PI_MODULES] : []),

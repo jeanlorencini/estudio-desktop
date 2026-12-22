@@ -104,20 +104,24 @@ function invocation(args, base, inheritedNoMcp = false) {
   if (mcp && noExtensions) {
     for (const e of ['builtin:codemode', 'builtin:tool-search']) if (!extensions.has(e)) added.push('-e', e);
   }
-  return { args: [...added, '-e', BRIDGE, ...args.filter((_, i) => !removed.has(i))], mcp, tui: !print && (!mode || mode === 'text') };
+  // O chat do Desktop (docs/CHAT.md) é o Pi em --mode rpc: também uma conversa interativa.
+  return { args: [...added, '-e', BRIDGE, ...args.filter((_, i) => !removed.has(i))], mcp, tui: !print && (!mode || mode === 'text'),
+    rpc: !print && mode === 'rpc' };
 }
 
 // O token pertence ao processo principal, não ao ambiente dos MCPs, workers ou subagentes.
 // O contador fica no preload: /reload substitui a extensão, mas não reinicia esta sequência.
-function reporter(token) {
-  if (!/^[a-f0-9]{64}$/.test(token || '') || !process.stdin.isTTY || !process.stdout.isTTY) return;
+// No chat (RPC) a saída padrão é o protocolo: os relatórios vão pela saída de erro, que o Desktop lê.
+function reporter(token, rpc = false) {
+  if (!/^[a-f0-9]{64}$/.test(token || '') || (!rpc && (!process.stdin.isTTY || !process.stdout.isTTY))) return;
+  const out = rpc ? process.stderr : process.stdout;
   const { createHash } = require('node:crypto');
   let seq = 0;
   return (revision, trusted) => {
     if (typeof trusted !== 'boolean' || !(revision === null ? !trusted : Number.isSafeInteger(revision) && revision >= 0)) return;
     const body = `${process.pid};${++seq};${revision ?? '-'};${trusted ? 1 : 0}`;
     const mac = createHash('sha256').update(`${body}:${token}`).digest('hex');
-    process.stdout.write(`\x1b]7581;${body};${mac}\x07`);
+    out.write(`\x1b]7581;${body};${mac}\x07`);
   };
 }
 
@@ -165,10 +169,11 @@ function activate() {
   // e ela conta como a conversa principal da aba. Os complementos continuam sendo os do projeto.
   const copy = copyInfo(process.env.ESTUDIO_COPIA, folder);
   const workdir = copy?.pasta ?? folder;
-  const main = call.tui && same(real(workdir), real(here));
-  const reportAddons = main ? reporter(token) : undefined;
-  return Object.freeze({ storeDir, folder, workdir, copy: main ? copy : undefined, outside: outside ? real(here) : undefined, main, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
-    openPlan: reportAddons ? require('./trail.cjs').planReporter(token) : undefined });
+  const main = (call.tui || call.rpc) && same(real(workdir), real(here));
+  const reportAddons = main ? reporter(token, call.rpc) : undefined;
+  const mode = call.rpc ? 'rpc' : 'tui';
+  return Object.freeze({ storeDir, folder, workdir, copy: main ? copy : undefined, outside: outside ? real(here) : undefined, main, mode, packageDir: pkg.dir, mcp: call.mcp, parentDeniedTrust, reportAddons,
+    openPlan: reportAddons ? require('./trail.cjs').planReporter(token, call.rpc ? text => process.stderr.write(text) : undefined) : undefined });
 }
 
 module.exports = { PI_VERSION, piPackage, invocation, inProject, copyInfo, scope: activate() };

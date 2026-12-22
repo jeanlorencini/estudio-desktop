@@ -10,6 +10,7 @@ import { acceptPlan, createTrailView } from "./trail.js";
 import { createAddons, recordAddonAck, recordAddonCatalog, addonFeedback } from "./addons.js";
 import { initCelular } from "./celular-pc.js";
 import { createCopias } from "./copias.js";
+import { createChat } from "./chat.js";
 
 // ------------------------------------------------------------------ terminal
 // Mesmo visual do Windows Terminal do usuário: Hack Nerd Font Mono 12 pt (16 px),
@@ -143,6 +144,13 @@ function makeTab(project, sessionId = null, copy = null) {
     addonChanges: [], addonAck: null, addonKeep: false,
     terminalUsed: false,
     exitCode: null,
+    // O chat é o padrão e o terminal fica a um clique (docs/CHAT.md). Os dois nunca rodam juntos.
+    mode: "chat",
+    chat: null,
+    rpcChain: Promise.resolve(),
+    switching: false,
+    awaitExit: null,
+    pendingPaste: "",
     el,
     term: null,
     fit: null,
@@ -302,6 +310,116 @@ function disposeTerm(tab) {
   tab.el.replaceChildren();
 }
 
+// ---- chat de cada aba (docs/CHAT.md): o Pi em --mode rpc, desenhado em src/chat.js
+let piVersion = null;
+function ensureChat(tab) {
+  if (tab.chat) return tab.chat;
+  tab.chat = createChat({
+    host: termHost,
+    piVersion,
+    send: (obj) => rpcSend(tab, obj),
+    hooks: {
+      state: (state, kind, message) => applyStatus(tab, { state, kind, message }),
+      session: (id) => {
+        if (!tab.exited && !tab.closing) identifyChat(tab, id);
+      },
+      ready: () => {},
+      draft: (on) => {
+        tab.draft = on;
+      },
+      titleChanged: () => queueChatRefresh(tab.project),
+      toTerminal: () => switchMode(tab, "terminal"),
+      restart: () => retrySession(tab),
+      newChat: () => newChat(tab.project),
+      openChats: () => {
+        if (active === tab) openChatMenu();
+      },
+      openAccess: () => $("addons-btn").click(),
+      openUrl: (url) => invoke("open_url", { url }).catch(() => {}),
+    },
+  });
+  refreshScope(tab);
+  return tab.chat;
+}
+// Um comando JSON por escrita, em ordem (o Rust confere que cada uma é um objeto).
+function rpcSend(tab, obj) {
+  const generation = tab.gen;
+  const run = tab.rpcChain.then(() => {
+    if (generation !== tab.gen) throw new Error("A conversa foi reaberta.");
+    return invoke("pty_write", { tab: tab.id, generation, data: JSON.stringify(obj) });
+  });
+  tab.rpcChain = run.catch(() => {});
+  return run;
+}
+function disposeChat(tab) {
+  tab.chat?.dispose();
+  tab.chat = null;
+}
+async function refreshScope(tab) {
+  const scope = await invoke("addons_folders", { folder: tab.project.folder }).catch(() => null);
+  if (!scope || !tab.chat) return;
+  tab.chat.setScope(scope.everywhere ? "Computador todo" : scope.extra?.length ? `Projeto e mais ${scope.extra.length} ${scope.extra.length === 1 ? "pasta" : "pastas"}` : "Pasta do projeto");
+}
+// O teclado vai para o chat (campo de mensagem) ou para o terminal, conforme o modo da aba.
+function focusUnit(tab) {
+  if (!tab) return;
+  if (tab.mode === "chat") tab.chat?.focus();
+  else tab.term?.focus();
+}
+function showUnit(tab, visible = true) {
+  const chat = tab.mode === "chat";
+  if (chat && visible) ensureChat(tab);
+  tab.el.hidden = !visible || chat;
+  if (tab.chat) tab.chat.el.hidden = !visible || !chat;
+  if (visible && chat) tab.chat.shown();
+}
+// Troca o modo da aba: encerra um processo e abre o outro na mesma conversa (--session <id>).
+async function switchMode(tab, mode) {
+  if (!tab || tab.mode === mode || tab.switching) return;
+  const risks = [];
+  if (tab.running && tab.piState === "working") risks.push("O agente está no meio de uma resposta, que será interrompida.");
+  if (tab.running && tab.piState === "blocked") risks.push("O agente está esperando uma resposta sua, que será cancelada.");
+  if (tab.running && tab.mode === "terminal" && tab.draft) risks.push("O texto digitado no terminal e não enviado se perde.");
+  if (risks.length) {
+    const ok = await invoke("confirm", {
+      title: mode === "terminal" ? "Abrir no terminal" : "Voltar ao chat",
+      message: `${risks.join("\n")}\n\nA conversa continua salva e abre no ${mode === "terminal" ? "terminal" : "chat"}.`,
+      ok: "Trocar agora",
+      cancel: "Esperar",
+    }).catch(() => false);
+    if (!ok || tab.mode === mode) return;
+  }
+  // O texto do campo vai junto; se o terminal ainda não o recebeu, ele volta para o chat.
+  const draft = tab.mode === "chat" ? (tab.chat?.draftText() ?? "") : tab.pendingPaste;
+  tab.switching = true;
+  renderChatBar();
+  if (tab.running) await stopAndWait(tab);
+  if (tab.mode === "chat") disposeChat(tab);
+  else disposeTerm(tab);
+  tab.mode = mode;
+  tab.switching = false;
+  tab.draft = false; // o rascunho (se houver) chega pelo novo modo
+  tab.pendingPaste = mode === "terminal" ? draft : "";
+  if (!tabs.includes(tab)) return;
+  if (tab === active) showUnit(tab);
+  await startSession(tab, { resume: !!tab.sessionId });
+  if (mode === "chat" && draft) tab.chat?.setDraft(draft);
+  renderChatBar();
+}
+// Fecha o processo da aba e espera ele sair (o Pi não trava o arquivo da sessão: nunca dois juntos).
+function stopAndWait(tab) {
+  return new Promise((resolve) => {
+    const done = () => {
+      if (tab.awaitExit?.resolve === done) tab.awaitExit = null;
+      resolve();
+    };
+    tab.awaitExit = { gen: tab.gen, resolve: done };
+    tab.running = false;
+    invoke("pty_close", { tab: tab.id }).catch(() => {});
+    setTimeout(done, 4000);
+  });
+}
+
 // Escrita em ordem, por aba: um envio por vez, juntando o que chegar enquanto isso.
 function send(tab, data) {
   tab.pending += data;
@@ -358,6 +476,7 @@ function tabShortcut(e) {
   if (e.shiftKey && k === "n") return "newchat";
   if (e.shiftKey && k === "e") return "chats";
   if (e.shiftKey && k === "j") return "jump";
+  if (e.shiftKey && k === "m") return "mode";
   return null;
 }
 function runShortcut(action) {
@@ -366,10 +485,11 @@ function runShortcut(action) {
   else if (action === "newchat") newChat();
   else if (action === "chats") openChatMenu();
   else if (action === "jump") jumpToWaiting();
+  else if (action === "mode" && active) switchMode(active, active.mode === "chat" ? "terminal" : "chat");
   else if (action === "close" && active) closeTab(active);
   else if (action === "panel") togglePanel();
   else if (action === "tool-focus") {
-    if ($("panel").contains(document.activeElement)) active?.term?.focus();
+    if ($("panel").contains(document.activeElement)) focusUnit(active);
     else $(`tool-${panelTool()}`).focus();
   }
 }
@@ -403,9 +523,16 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 // Abre o estúdio: com o id da conversa (aba solta, restaurada ou reiniciada) volta exatamente a
 // ela (--session <id>); sem id (projeto aberto pelo seletor ou pelos recentes), -c.
 async function startSession(tab, { resume = false } = {}) {
-  ensureTerm(tab);
-  if (tab === active) attachWebgl(tab);
+  const chatMode = tab.mode === "chat";
+  if (chatMode) {
+    ensureChat(tab).reset();
+    if (tab === active) showUnit(tab);
+  } else {
+    ensureTerm(tab);
+    if (tab === active) attachWebgl(tab);
+  }
   const my = ++tab.gen;
+  tab.rpcChain = Promise.resolve();
   tab.trail = null; // a nova geração só exibe o ramo que o Pi efetivamente reabriu
   tab.addonAck = null; // abrir a PTY não significa que o Pi terminou o load
   tab.addonKeep = false;
@@ -428,13 +555,17 @@ async function startSession(tab, { resume = false } = {}) {
   tab.snap = emptySnap(tab);
   tab.panel = newPanelState();
   if (tab === active) ps = tab.panel;
-  tab.term.reset();
-  if (tab === active) tab.fit.fit();
+  if (!chatMode) {
+    tab.term.reset();
+    if (tab === active) tab.fit.fit();
+  }
   const channel = new Channel();
   let firstOutput = 0;
   channel.onmessage = (buf) => {
-    if (my !== tab.gen || !tab.term) return;
-    tab.term.write(new Uint8Array(buf));
+    if (my !== tab.gen) return;
+    if (chatMode) tab.chat?.feed(buf);
+    else if (tab.term) tab.term.write(new Uint8Array(buf));
+    else return;
     if (tab.resumeAt) {
       firstOutput ||= performance.now();
       tab.lastOutputAt = performance.now();
@@ -456,13 +587,15 @@ async function startSession(tab, { resume = false } = {}) {
       project: tab.project.folder,
       generation: my,
       session: tab.sessionId ?? null,
-      cols: tab.term.cols,
-      rows: tab.term.rows,
+      cols: tab.term?.cols ?? 120,
+      rows: tab.term?.rows ?? 30,
+      mode: chatMode ? "rpc" : null,
       onData: channel,
     });
     if (my !== tab.gen) return;
     tab.running = true;
-    if (tab === active && !addonsPanel?.isOpen() && !panelEl.contains(document.activeElement)) tab.term.focus();
+    if (chatMode) tab.chat?.started();
+    if (tab === active && !addonsPanel?.isOpen() && !panelEl.contains(document.activeElement)) focusUnit(tab);
   } catch (err) {
     if (my !== tab.gen) return;
     tab.starting = false;
@@ -538,9 +671,20 @@ listen("pty-addons", ({ payload }) => {
 });
 
 listen("pty-exit", ({ payload }) => {
+  const waiter = tabs.find((t) => t.id === payload.tab)?.awaitExit;
+  if (waiter && waiter.gen === payload.generation) return waiter.resolve(); // troca de modo
   const tab = tabOf(payload);
   if (!tab || tab.closing) return;
   const wasStarting = !tab.ready;
+  // Chat que nem abriu (sem login ou modelo, por exemplo): diz o motivo e oferece o terminal,
+  // sem reabrir sozinho repetindo o mesmo erro.
+  if (tab.mode === "chat" && wasStarting) {
+    Object.assign(tab, { running: false, starting: false, exited: true, exitCode: payload.code ?? null, piState: null });
+    tab.snap = emptySnap(tab);
+    tab.chat?.exited({ code: payload.code ?? null, startup: true });
+    renderAll();
+    return;
+  }
   tab.running = false;
   tab.starting = false;
   tab.exited = true;
@@ -557,6 +701,7 @@ listen("pty-exit", ({ payload }) => {
     tab.crashes = [...tab.crashes.filter((t) => now - t < CRASH_WINDOW_MS), now];
     tab.crashed = tab.crashes.length >= CRASH_LIMIT;
     if (!tab.crashed) {
+      tab.chat?.exited({ code: payload.code ?? null, retrying: true });
       tab.term?.write("\x1b[?1049l\x1b[?25h");
       tab.term?.write(`\r\n\x1b[0m\x1b[33m[O estúdio caiu${exitLabel(payload.code)}. Reabrindo a conversa…]\x1b[0m\r\n`);
       const my = tab.gen;
@@ -567,6 +712,7 @@ listen("pty-exit", ({ payload }) => {
       return;
     }
   }
+  tab.chat?.exited({ code: payload.code ?? null, crashed: tab.crashed });
   // O pi pode ter morrido dentro da tela alternativa: a mensagem vai para a tela normal.
   if (crash) tab.term?.write("\x1b[?1049l\x1b[?25h");
   tab.term?.write(
@@ -579,8 +725,22 @@ listen("pty-exit", ({ payload }) => {
 
 listen("pty-status", ({ payload }) => {
   const tab = tabOf(payload);
-  if (!tab) return;
+  // No chat, o estado vem dos eventos do protocolo (src/chat.js), não do OSC 7501.
+  if (tab && tab.mode !== "chat") applyStatus(tab, payload);
+});
+
+// Estado do Pi na aba: working | blocked | done | error | idle (docs/AVISOS.md).
+function applyStatus(tab, payload) {
   const state = payload.state;
+  if (tab.pendingPaste && !tab.ready && tab.mode === "terminal") {
+    // Texto que estava no campo do chat, levado para o editor do terminal.
+    const text = tab.pendingPaste;
+    tab.pendingPaste = "";
+    setTimeout(() => {
+      send(tab, `\x1b[200~${text}\x1b[201~`);
+      tab.draft = true;
+    }, 300);
+  }
   if (!tab.ready) {
     tab.ready = true;
     tab.starting = false;
@@ -615,7 +775,7 @@ listen("pty-status", ({ payload }) => {
   if (state === "working" && tab.sessionId && !chatTitles.has(tab.sessionId)) queueChatRefresh(tab.project);
   tab.piState = state;
   renderAll();
-});
+}
 
 function identifyChat(tab, id) {
   if (!id || tab.sessionId === id) return;
@@ -669,6 +829,7 @@ function release(tab) {
   tab.idleSince = null;
   invoke("pty_close", { tab: tab.id }).catch(() => {});
   disposeTerm(tab);
+  disposeChat(tab);
   tab.snap = emptySnap(tab);
   tab.panel = newPanelState();
   // Chat de fundo solto sai da aba: a conversa continua no seletor (docs/CHATS.md).
@@ -684,6 +845,7 @@ function dropUnit(tab) {
   tab.gen++;
   invoke("pty_close", { tab: tab.id }).catch(() => {});
   disposeTerm(tab);
+  disposeChat(tab);
   tab.el.remove();
   tabs.splice(tabs.indexOf(tab), 1);
   if (active?.project === tab.project) addonsPanel?.refresh();
@@ -1011,24 +1173,24 @@ function activate(tab) {
   closeMenu();
   if (chatMenuProject && chatMenuProject !== tab.project) closeChatMenu();
   const prev = active;
-  if (prev && prev !== tab) prev.el.hidden = true;
+  if (prev && prev !== tab) showUnit(prev, false);
   active = tab;
   tab.project.current = tab;
   tab.unseen = false;
   if (tab.sessionId) tab.project.unseen.delete(tab.sessionId);
   if (prev?.project !== tab.project || !tab.project.list) refreshChats(tab.project);
-  tab.el.hidden = false;
+  showUnit(tab);
   $("welcome").hidden = true;
   ps = tab.panel;
   snap = tab.snap;
   invoke("panel_set_active", { tab: tab.id }).catch(() => {});
   setBaseTitle(`${baseName(tab.project.folder)} — Estúdio`);
   if (tab.copy) refreshCopy(tab);
-  if (tab.term) {
+  if (tab.mode === "terminal" && tab.term) {
     attachWebgl(tab);
     tab.fit.fit();
     tab.term.focus();
-  }
+  } else if (tab.mode === "chat") tab.chat?.focus();
   // Uma tela que apareceu com a aba de fundo: o painel abre agora, como se ela começasse agora.
   const show = ps.pendingShow;
   ps.pendingShow = null;
@@ -1286,7 +1448,7 @@ function closeMenu(refocus = false) {
   if ($("menu").hidden) return;
   $("menu").hidden = true;
   $("new-tab").setAttribute("aria-expanded", "false");
-  if (refocus) active?.term?.focus();
+  if (refocus) focusUnit(active);
 }
 // Setas e Esc nos dois menus ("+" e conversas).
 function menuKeys(menu, close) {
@@ -1329,6 +1491,12 @@ function renderChatBar() {
   btn.title = [`Conversa: ${name}`, hint, "Conversas deste projeto (Ctrl+Shift+E)"].filter(Boolean).join("\n");
   btn.setAttribute("aria-label", `Conversa: ${name}${hint ? `. ${hint}` : ""}. Trocar de conversa`);
   $("new-chat").disabled = !!active.missing;
+  const toTerm = active.mode === "chat";
+  const mb = $("mode-btn");
+  $("mode-label").textContent = toTerm ? "Terminal" : "Chat";
+  mb.title = toTerm ? "Abrir esta conversa no terminal clássico (Ctrl+Shift+M)" : "Voltar esta conversa ao chat (Ctrl+Shift+M)";
+  mb.setAttribute("aria-label", toTerm ? "Abrir no terminal" : "Voltar ao chat");
+  mb.disabled = !!active.missing || active.switching;
   renderCopyBar();
   if (chatMenuProject) renderChatMenu(); // estados ao vivo na lista aberta (só redesenha se mudou)
 }
@@ -1367,7 +1535,7 @@ function closeChatMenu(refocus = false) {
   $("chat-menu").hidden = true;
   chatMenuProject = null;
   $("chat-btn").setAttribute("aria-expanded", "false");
-  if (refocus) active?.term?.focus();
+  if (refocus) focusUnit(active);
 }
 
 // Chats abertos sem arquivo ainda (novos) primeiro; depois as conversas do disco, mais recentes antes.
@@ -1456,7 +1624,7 @@ async function chooseFolder() {
   $("welcome-btn").disabled = false;
   $("welcome-btn").textContent = "Abrir pasta do projeto";
   $("new-tab").disabled = false;
-  if (!picked) return active ? active.term?.focus() : $("welcome-btn").focus();
+  if (!picked) return active ? focusUnit(active) : $("welcome-btn").focus();
   openProject(picked);
 }
 
@@ -1532,6 +1700,10 @@ function askCopyAgent(kind) {
   const t = active;
   if (!t?.copy || copyBusy(t)) return;
   closeCopyMenu();
+  if (t.mode === "chat") {
+    t.chat?.prompt(copyPrompt(kind, t));
+    return focusUnit(t);
+  }
   send(t, `\x1b[200~${copyPrompt(kind, t)}\x1b[201~`);
   setTimeout(() => send(t, "\r"), 120);
   t.term?.focus();
@@ -1615,7 +1787,7 @@ function terminalBlocked() {
 function focusToolInput() {
   const shell = active?.project.shell;
   if (panelVisible && usingTerminal() && shell) shell.focus();
-  else active?.term?.focus();
+  else focusUnit(active);
 }
 
 function shellInView(project) {
@@ -1735,7 +1907,7 @@ async function closeShell(project) {
   renderPanel();
   updateWatch();
   queueLayout();
-  if (wasInView) active?.term?.focus();
+  if (wasInView) focusUnit(active);
 }
 
 // ---- menu "+" das ferramentas
@@ -1801,7 +1973,7 @@ function selectPanelTool(tool) {
 }
 
 $("tool-trail").addEventListener("click", () => selectPanelTool("trail"));
-$("trail-question").addEventListener("click", () => active?.term?.focus());
+$("trail-question").addEventListener("click", () => focusUnit(active));
 $("trail-screen").addEventListener("click", () => {
   const help = snap.sources.find(s => s.help);
   if (help) { ps.selected = help.id; ps.pinned = true; }
@@ -1934,7 +2106,7 @@ splitter.addEventListener("pointerdown", (e) => {
     document.body.classList.remove("dragging");
     reportPanel({ persistWidth: panelWidth });
     fitActive();
-    active?.term?.focus();
+    focusUnit(active);
   };
   splitter.addEventListener("pointermove", move);
   splitter.addEventListener("pointerup", up);
@@ -1945,7 +2117,7 @@ splitter.addEventListener("dblclick", () => {
   panelWidth = clampWidth(560);
   applyPanelWidth(panelWidth);
   reportPanel({ persistWidth: panelWidth });
-  active?.term?.focus();
+  focusUnit(active);
 });
 
 // ---- textos
@@ -2050,7 +2222,7 @@ function renderPanel() {
             ps.pinned = true;
             renderPanel();
             updateWatch();
-            active?.term?.focus();
+            focusUnit(active);
           });
           return b;
         })),
@@ -2371,14 +2543,14 @@ function openControl(reason, { focus = true } = {}) {
     setTakeOpening(false);
     showPanelError(e);
   });
-  if (focus) active?.term?.focus();
+  if (focus) focusUnit(active);
 }
 $("take-btn").addEventListener("click", () => openControl("control"));
 $("help-open").addEventListener("click", () => openControl("help"));
 $("full-btn").addEventListener("click", () => openControl("full"));
 $("control-close").addEventListener("click", () => {
   invoke("panel_control_close").catch(() => {});
-  active?.term?.focus();
+  focusUnit(active);
 });
 for (const b of document.querySelectorAll("#panel button")) b.addEventListener("mousedown", (e) => e.preventDefault());
 
@@ -2395,6 +2567,16 @@ function addonSessionInfo(project) {
 
 // Menus e extensões também podem preencher o editor; copiar um comando nunca submete texto ao Pi.
 async function copyPiCommand(tab, command) {
+  // No chat, /reload reabre o agente na mesma conversa; o resto só existe no terminal.
+  if (tab?.mode === "chat") {
+    if (command === "/reload") {
+      await startSession(tab, { resume: true });
+      if (tab.error) throw new Error(tab.error);
+      return true;
+    }
+    tab.chat?.note(`${command} só existe no terminal.`, "info", { label: "Abrir no terminal", act: () => switchMode(tab, "terminal") });
+    return true;
+  }
   try { await navigator.clipboard.writeText(command); }
   catch { throw new Error(`Não foi possível copiar. Digite ${command} no prompt vazio do Pi.`); }
   if (active === tab) tab.term?.focus();
@@ -2431,6 +2613,7 @@ $("new-tab").addEventListener("click", () => openMenu());
 $("chat-btn").addEventListener("click", () => openChatMenu());
 $("attention").addEventListener("click", () => jumpToWaiting());
 $("new-chat").addEventListener("click", () => newChat());
+$("mode-btn").addEventListener("click", () => active && switchMode(active, active.mode === "chat" ? "terminal" : "chat"));
 $("welcome-btn").addEventListener("click", chooseFolder);
 window.addEventListener("keydown", (e) => {
   if (addonsPanel?.isOpen()) return;
@@ -2492,6 +2675,8 @@ globalThis.__TEST_BRIDGE__ = {
       extra: t.snap.extra,
       hasTerm: !!t.term,
       webgl: !!t.webgl,
+      mode: t.mode,
+      chat: t.chat?.snapshot() ?? null,
     })),
     metrics,
     panelVisible,
@@ -2502,7 +2687,9 @@ globalThis.__TEST_BRIDGE__ = {
   sweep: () => sweep(),
   // Texto na tela do terminal de uma aba (só leitura).
   text: (id) => {
-    const b = tabs.find((t) => t.id === id)?.term?.buffer.active;
+    const tab = tabs.find((t) => t.id === id);
+    if (tab?.mode === "chat") return tab.chat?.text() ?? null;
+    const b = tab?.term?.buffer.active;
     if (!b) return null;
     const out = [];
     for (let i = 0; i < b.length; i++) out.push(b.getLine(i)?.translateToString(true) ?? "");
@@ -2514,6 +2701,7 @@ globalThis.__TEST_BRIDGE__ = {
 async function boot() {
   await document.fonts.load(`16px ${FONT}`).catch(() => {});
   const info = await invoke("init");
+  piVersion = info.piVersion ?? null;
   panelWidth = info.panelWidth;
   setPanel(info.panelVisible);
   applyPanelWidth(panelWidth);

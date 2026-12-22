@@ -1,5 +1,5 @@
 'use strict';
-// Projeção local de update_plan. Só a TUI principal do Desktop recebe o publicador.
+// Projeção local de update_plan. Só a conversa principal do Desktop (TUI ou chat RPC) recebe o publicador.
 const { createHash } = require('node:crypto');
 const SESSION = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const NESTED = 'estudio:plan:nested';
@@ -49,13 +49,13 @@ function planReporter(token, write = text => process.stdout.write(text)) {
   };
 }
 
-function bindPlan(pi, open, inScope) {
+function bindPlan(pi, open, inScope, mode = 'tui') {
   let publisher, sessionId, stopSave, issued = 0, accepted = 0;
   const calls = new Map();
   const cancelSave = () => { stopSave?.(); stopSave = undefined; };
   function restore(_, ctx) {
     calls.clear(); cancelSave(); publisher = undefined;
-    if (ctx.mode !== 'tui' || !inScope(ctx)) return;
+    if (ctx.mode !== mode || !inScope(ctx)) return;
     sessionId = ctx.sessionManager.getSessionId();
     publisher = open(sessionId, lastPlan(ctx.sessionManager));
   }
