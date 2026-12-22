@@ -181,6 +181,42 @@ fn chats_in(dir: &Path, limit: usize) -> Vec<ChatInfo> {
     files.into_iter().map(|(p, id, last_ms)| ChatInfo { title: conversation_title(&p), id, last_ms, folder: None, branch: None }).collect()
 }
 
+/// Uma conversa da pasta, fora as de `conhecidas`, gravada há menos de `janela_ms` e no meio de um turno.
+pub fn em_andamento(folder: &str, janela_ms: u64, conhecidas: &[String]) -> bool {
+    sessions_dir(folder).is_some_and(|d| em_andamento_em(&d, janela_ms, conhecidas))
+}
+
+fn em_andamento_em(dir: &Path, janela_ms: u64, conhecidas: &[String]) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| {
+        let p = e.path();
+        let recente = || e.metadata().ok()?.modified().ok()?.elapsed().map_or(Some(0), |d| Some(d.as_millis() as u64));
+        p.extension().is_some_and(|x| x == "jsonl")
+            && id_from_name(&p).is_some_and(|id| !conhecidas.contains(&id))
+            && recente().is_some_and(|ms| ms <= janela_ms)
+            && !turno_encerrado(&p)
+    })
+}
+
+/// A última mensagem é uma resposta do agente que não chamou ferramenta, ou não há mensagem nenhuma.
+fn turno_encerrado(file: &Path) -> bool {
+    let Ok(mut f) = std::fs::File::open(file) else { return true };
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = size.saturating_sub(SAMPLE);
+    let tail = read_range(&mut f, start, SAMPLE);
+    let text = String::from_utf8_lossy(&tail);
+    let last = text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "message");
+    match last {
+        Some(v) => v["message"]["role"] == "assistant" && v["message"]["stopReason"] != "toolUse",
+        None => start == 0, // a última linha não coube na amostra: na dúvida, em andamento
+    }
+}
+
+/// Nenhuma conversa gravada nesta pasta.
+pub fn sem_conversa(folder: &str) -> bool {
+    sessions_dir(folder).is_some_and(|d| newest_session(&d).is_none())
+}
+
 pub fn info(folder: &str) -> RecentInfo {
     let name = Path::new(folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| folder.to_string());
     let newest = sessions_dir(folder).and_then(|d| newest_session(&d));
@@ -218,6 +254,31 @@ mod tests {
         let named = r#"{"type":"session_info","name":"Tarefas v2"}"#;
         std::fs::write(&f, format!("{header}\n{user}\n{big}\n{named}\n")).unwrap();
         assert_eq!(conversation_title(&f).as_deref(), Some("Tarefas v2"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn so_turno_aberto_de_fora_conta_como_em_andamento() {
+        let dir = std::env::temp_dir().join(format!("estudio-andamento-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "01a24566-a4dd-74dc-8f59-2a6d529db5ec";
+        let f = dir.join(format!("2026-12-05T08-51-24-510Z_{id}.jsonl"));
+        let user = r#"{"type":"message","message":{"role":"user","content":"oi"}}"#;
+        let msg = |stop: &str| format!(r#"{{"type":"message","message":{{"role":"assistant","content":[],"stopReason":"{stop}"}}}}"#);
+        let anda = |body: String| {
+            std::fs::write(&f, body).unwrap();
+            em_andamento_em(&dir, 600_000, &[])
+        };
+        assert!(!anda("{\"type\":\"session\"}\n".into()), "sem mensagem");
+        assert!(anda(format!("{user}\n")));
+        assert!(anda(format!("{user}\n{}\n", msg("toolUse"))));
+        assert!(!anda(format!("{user}\n{}\n{{\"type\":\"session_info\",\"name\":\"x\"}}\n", msg("stop"))), "encerrada");
+        assert!(!anda(format!("{user}\n{}\n", msg("aborted"))), "interrompida");
+        assert!(anda(format!("{user}\n")));
+        assert!(!em_andamento_em(&dir, 600_000, &[id.to_string()]), "a do Desktop é julgada pelo estado");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(!em_andamento_em(&dir, 5, &[]), "parada há mais tempo que a janela");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

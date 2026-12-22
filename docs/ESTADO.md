@@ -27,6 +27,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 
 ## Feito por último
 
+- Conversas vazias e cópias sem necessidade (2026-12-22, Desktop 0.9.2): uma conversa vazia por projeto, cópia decidida na primeira mensagem e só com outra conversa trabalhando, e limpeza das cópias nunca usadas. Detalhes em [CHATS.md](CHATS.md), [COPIAS.md](COPIAS.md) e DECISOES.md. Falta instalar o NSIS e provar pelo celular, no modo terminal e com o script "depois de criar" falhando na primeira mensagem.
 - Cópias das conversas (2026-12-20, sem commit): worktree por conversa no desenho do Cezar 0.22, fechado com o Jean pergunta a pergunta. Desenho em [COPIAS.md](COPIAS.md), decisão e prova em DECISOES.md.
   - Arquivos novos: `src-tauri/src/copias.rs`, `components/complementos/copia.js`, `src/copias.js` e `src/copias.css`.
   - Arquivos alterados: `lib.rs`, `pty.rs`, `preload.cjs`, `bridge.js` e `main.js`.

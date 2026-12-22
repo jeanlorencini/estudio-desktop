@@ -21,7 +21,7 @@ const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 const ADD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-/// Janela em que uma conversa gravada conta como aberta (a mesma do aviso de outra sessão).
+/// Janela em que um turno gravado por fora do Desktop conta como em andamento (a mesma do aviso de outra sessão).
 const ACTIVE_MS: u64 = 10 * 60_000;
 const TAIL: usize = 1800;
 
@@ -522,13 +522,14 @@ impl Copias {
         self.abertas.lock().unwrap_or_else(|e| e.into_inner()).values().any(|p| *p == k)
     }
 
-    /// Nova conversa: precisa de cópia? Projeto com Git, cópia automática ligada e outra conversa aberta
-    /// na pasta do projeto (viva no Desktop ou gravada nos últimos 10 min).
-    pub fn precisa(&self, project: &str, viva: bool) -> bool {
+    /// Primeira mensagem: precisa de cópia? Projeto com Git, cópia automática ligada e outra conversa
+    /// trabalhando na pasta do projeto: no Desktop (`viva`) ou fora dele, num turno gravado há menos de
+    /// 10 min. `proprias` são as conversas que o Desktop já julgou pelo estado.
+    pub fn precisa(&self, project: &str, viva: bool, proprias: &[String]) -> bool {
         if self.ajustes(project).sem_automatica || repo(Path::new(project)).is_none() {
             return false;
         }
-        viva || crate::recentes::sessions_dir(project).is_some_and(|d| now_ms().saturating_sub(newest_ms(&d)) <= ACTIVE_MS)
+        viva || crate::recentes::em_andamento(project, ACTIVE_MS, proprias)
     }
 
     pub fn criar(&self, project: &str) -> Result<Pronta, String> {
@@ -714,9 +715,25 @@ impl Copias {
         self.mudar(|d| d.copias.retain(|x| x.id != id))
     }
 
-    /// Varredura (ao abrir e a cada 15 min): recolhe as pastas paradas, nunca o ramo.
+    /// Cópia que nunca foi usada: sem conversa gravada, sem commit próprio, sem nada solto na pasta e
+    /// fechada há mais de 1 h (o script "depois de criar" roda por até 30 min).
+    fn sem_uso(&self, c: &Copia, now: u64) -> bool {
+        if now.saturating_sub(c.usada_ms) < HOUR_MS || self.aberta(c) || !crate::recentes::sem_conversa(&c.pasta) {
+            return false;
+        }
+        let proprios = git(Path::new(&c.projeto), &["rev-list", "--count", &format!("{}..{}", c.base_sha, c.ramo)]);
+        proprios.is_ok_and(|s| s.ok && linha(&s) == "0") && (!Path::new(&c.raiz).is_dir() || self.impede(c).is_none())
+    }
+
+    /// Varredura (ao abrir e a cada 15 min): apaga as cópias que nunca foram usadas e recolhe as pastas
+    /// paradas das outras, nunca o ramo.
     pub fn varrer(&self) {
         let now = now_ms();
+        for c in self.ler().copias {
+            if self.sem_uso(&c, now) {
+                let _ = self.apagar(&c.pasta, false);
+            }
+        }
         let mut por_projeto: BTreeMap<String, Vec<(u64, Copia)>> = BTreeMap::new();
         for c in self.ler().copias {
             if Path::new(&c.raiz).is_dir() {
@@ -917,10 +934,36 @@ mod tests {
     }
 
     #[test]
+    fn varredura_apaga_so_a_copia_que_nunca_foi_usada() {
+        let d = projeto("semuso");
+        let store = Copias::new(Some(tmp("semuso-store")));
+        let p = d.to_string_lossy().into_owned();
+        let nova = |antiga: bool| {
+            let c = store.criar(&p).unwrap().copia;
+            if antiga {
+                store.mudar(|d| d.copias.iter_mut().filter(|x| x.id == c.id).for_each(|x| x.usada_ms -= 2 * HOUR_MS)).unwrap();
+            }
+            c
+        };
+        let (vazia, recente, aberta, commit, solto) = (nova(true), nova(false), nova(true), nova(true), nova(true));
+        store.abrir("t1", &aberta.pasta);
+        std::fs::write(Path::new(&commit.pasta).join("b.txt"), "x").unwrap();
+        sh(Path::new(&commit.pasta), &["add", "-A"]);
+        sh(Path::new(&commit.pasta), &["commit", "-m", "trabalho"]);
+        std::fs::write(Path::new(&solto.pasta).join("c.txt"), "x").unwrap();
+        store.varrer();
+        let ficaram: Vec<String> = store.do_projeto(&p).into_iter().map(|c| c.id).collect();
+        assert!(!ficaram.contains(&vazia.id) && !ramo_existe(&d, &vazia.ramo) && !Path::new(&vazia.pasta).exists());
+        for c in [&recente, &aberta, &commit, &solto] {
+            assert!(ficaram.contains(&c.id) && Path::new(&c.pasta).is_dir());
+        }
+    }
+
+    #[test]
     fn sem_git_nao_precisa_de_copia() {
         let d = tmp("semgit");
         let store = Copias::new(Some(tmp("semgit-store")));
-        assert!(!store.precisa(&d.to_string_lossy(), true));
+        assert!(!store.precisa(&d.to_string_lossy(), true, &[]));
         assert!(store.criar(&d.to_string_lossy()).is_err());
     }
 

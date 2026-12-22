@@ -446,10 +446,10 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 }
 
 #[tauri::command]
-async fn copia_precisa(webview: Webview, app: AppHandle, folder: String, live: bool) -> Result<bool, String> {
+async fn copia_precisa(webview: Webview, app: AppHandle, folder: String, live: bool, own: Vec<String>) -> Result<bool, String> {
     ensure_ui(&webview)?;
     let c = app.state::<AppState>().copias.clone();
-    blocking(move || Ok(c.precisa(&folder, live))).await
+    blocking(move || Ok(c.precisa(&folder, live, &own))).await
 }
 
 #[tauri::command]

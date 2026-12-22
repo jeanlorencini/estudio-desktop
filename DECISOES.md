@@ -414,6 +414,12 @@ Fica no perfil do estúdio (`%USERPROFILE%\.pi-estudio`), fora deste repositóri
     - **Contra o OhMyGame:** nada no `prompt.md` nem nas skills; a regra viaja na descrição da ferramenta e na linha oculta, num lugar só (princípios 1 e 2). Não cria ponto de aprovação: a pergunta só aparece quando o agente precisa de uma pasta que o Jean não liberou, ação que antes simplesmente falhava (5). O painel diz que não é trava.
     - **Não verificado:** com outros modelos e em trabalho real no outro projeto; a recusa de um subagente aninhado (subagente que chama subagente) mostra a mesma mensagem, mas ele não tem a ferramenta, porque não tem tela.
 
+  - **2026-12-22, conversas vazias e cópias sem necessidade (Desktop 0.9.2, pedido do Jean)**. Conversas novas sem mensagem se acumulavam, e uma conversa vazia ou já encerrada fazia a seguinte nascer numa cópia. No próprio projeto havia três cópias sem conversa nem commit.
+    - **Decisão:** uma conversa vazia por projeto, a que está à vista. A cópia automática é decidida no envio da primeira mensagem, e só quando outra conversa está no meio de um turno. Isso troca a regra de 2026-12-20 ("outra conversa aberta").
+    - **Descartado:** decidir ao abrir e apagar depois. A conversa pode ficar aberta e vazia enquanto a outra começa ou termina, e a escolha feita na abertura fica errada.
+    - **Limpeza:** a varredura apaga a cópia sem conversa, sem commit e sem nada solto, fechada há mais de 1 h.
+    - **Prova:** 2 testes Rust novos. No Desktop real (build de depuração, BgDesk): três "Novo chat" seguidos deram uma conversa; com outra parada, sem cópia; com outra trabalhando, a cópia nasceu e a mensagem seguiu sozinha; a cópia pedida e abandonada saiu com o ramo.
+    - **Contra o OhMyGame:** nada no prompt nem nas skills, e nenhum ponto de aprovação novo.
   - **2026-12-20, cópias das conversas (worktree por conversa)**. As sessões mostraram o problema: 58 janelas de 10 min com duas conversas no mesmo projeto, 16 com as duas editando e 4 com arquivo de mesmo nome. As pastas `-missao` e `reserva-` mostram que o Jean já fazia cópias à mão. O modelo, a pedido dele, é o Cezar 0.22.0 (`open-mercato/cezar`, `main` de 2026-12-20, MIT), na parte toda do worktree. Desenho em [docs/COPIAS.md](docs/COPIAS.md).
     - **Escolhas do Jean:**
       - a cópia nasce sozinha quando já há outra conversa aberta no projeto, e também quando ele pede;

@@ -369,6 +369,9 @@
   font: 13px/18px var(--sans); color: var(--t2); animation: cx-note-in .22s var(--out) both;
 }
 .cx-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cx-note.hold > i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--fill-3); border-top-color: var(--accent); animation: cx-hold 1s linear infinite; }
+@keyframes cx-hold { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .cx-note.hold > i { animation: none; } }
 .cx-note.error > span { color: var(--bad-ink); }
 .cx-note.warn > span { color: var(--warn); }
 .cx-note button { flex: none; height: 24px; padding: 0 10px; border-radius: 6px; background: var(--fill-2); font: 500 12px/1 var(--sans); color: var(--t1); }

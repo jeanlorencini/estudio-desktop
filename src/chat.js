@@ -1146,10 +1146,11 @@ export function createChat({ host, send, hooks, piVersion }) {
     }
   }
 
-  async function submit(mode = "steer") {
+  async function submit(mode = "steer", checked = false) {
     const text = input.value.replace(/\s+$/, "");
     const images = st.images;
     if (!text.trim() && !images.length) return;
+    if (st.holding) return; // a primeira mensagem está esperando a cópia do projeto
     if (!st.ready) return note("O agente ainda está abrindo.", "warn");
     if (text.startsWith("/") && !images.length) {
       const name = /^\/([\w:.-]+)/.exec(text)?.[1];
@@ -1158,6 +1159,19 @@ export function createChat({ host, send, hooks, piVersion }) {
         await runBuiltin(text);
         return;
       }
+    }
+    // Antes da primeira mensagem, a aba decide se a conversa precisa de uma cópia (docs/COPIAS.md).
+    // O texto fica no campo até lá: se a cópia não abrir, nada se perde.
+    if (!checked && !st.working && !hasUserMessage()) {
+      st.holding = true;
+      let go = false;
+      try {
+        go = await hooks.firstMessage();
+      } finally {
+        st.holding = false;
+      }
+      if (go && !disposed) await submit(mode, true);
+      return;
     }
     clearInput();
     st.histAt = -1;
@@ -1186,6 +1200,7 @@ export function createChat({ host, send, hooks, piVersion }) {
       schedule();
     }
   }
+  const hasUserMessage = () => !!st.pendingUser || st.entries.some((e) => e.message?.role === "user");
   function clearInput() {
     input.value = "";
     st.images = [];
@@ -1296,6 +1311,16 @@ export function createChat({ host, send, hooks, piVersion }) {
     box.appendChild(el);
     while (box.children.length > 3) box.firstChild.remove();
     if (!action) setTimeout(() => el.remove(), tone === "error" ? 12000 : 6000);
+  }
+
+  // Aviso que fica até a primeira mensagem seguir (null tira).
+  function hold(text) {
+    q(".cx-note.hold")?.remove();
+    if (!text) return;
+    const el = document.createElement("div");
+    el.className = "cx-note hold";
+    el.innerHTML = `<i aria-hidden="true"></i><span>${esc(text)}</span>`;
+    q(".cx-notes").appendChild(el);
   }
 
   // ---- perguntas e diálogos do Pi
@@ -2082,6 +2107,9 @@ export function createChat({ host, send, hooks, piVersion }) {
     },
     isWorking: () => st.working,
     draftText: () => input.value,
+    hasDraft: () => !!input.value.trim() || st.images.length > 0,
+    // null enquanto o histórico não foi lido: ainda não dá para saber.
+    isEmpty: () => (st.loaded ? !st.working && !st.name && !st.dialogs.length && !hasUserMessage() : null),
     setDraft(text) {
       if (!text) return;
       input.value = input.value ? `${input.value}\n${text}` : text;
@@ -2101,6 +2129,7 @@ export function createChat({ host, send, hooks, piVersion }) {
       return submit("steer");
     },
     note,
+    hold,
     snapshot: () => ({ ready: st.ready, working: st.working, dialogs: st.dialogs.map((d) => d.method), entries: st.entries.length, model: st.model?.id ?? null, thinking: st.thinking, failed: st.failed }),
   };
 }

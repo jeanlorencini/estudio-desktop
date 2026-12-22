@@ -124,8 +124,11 @@ function emptySnap(tab) {
   return { tab: tab?.id ?? "", generation: tab?.gen ?? 0, session: false, sources: [], bgdesk: "off", control: null, problem: null, extra: [] };
 }
 
+// Conversas que passaram por este Desktop: ele sabe se elas estão trabalhando, sem olhar o arquivo.
+const ownSessions = new Set();
 // `copy`: a cópia da conversa (docs/COPIAS.md). O Pi roda nela; os complementos continuam do projeto.
 function makeTab(project, sessionId = null, copy = null) {
+  if (sessionId) ownSessions.add(sessionId);
   const el = document.createElement("div");
   el.className = "term-pane";
   el.hidden = true;
@@ -139,6 +142,11 @@ function makeTab(project, sessionId = null, copy = null) {
     preparing: false, // criando ou recriando a cópia
     copyError: null, // a cópia pedida não pôde ser criada
     setupFailed: null, // saída do script "depois de criar" que falhou
+    novo: false, // criada aqui e ainda sem mensagem
+    moving: false, // a primeira mensagem espera a cópia abrir
+    autoCopy: false, // a cópia nasceu com a primeira mensagem
+    noCopy: false, // a cópia automática foi cancelada nesta conversa
+    onReady: null,
     sessionId,
     // Só uma confirmação desta PTY pode descartar as mudanças até a revisão que ela leu.
     addonChanges: [], addonAck: null, addonKeep: false,
@@ -323,11 +331,15 @@ function ensureChat(tab) {
       session: (id) => {
         if (!tab.exited && !tab.closing) identifyChat(tab, id);
       },
-      ready: () => {},
+      ready: () => tab.onReady?.(true),
+      firstMessage: () => copyIfNeeded(tab),
       draft: (on) => {
         tab.draft = on;
       },
-      titleChanged: () => queueChatRefresh(tab.project),
+      titleChanged: () => {
+        tab.novo = false;
+        queueChatRefresh(tab.project);
+      },
       toTerminal: () => switchMode(tab, "terminal"),
       restart: () => retrySession(tab),
       newChat: () => newChat(tab.project),
@@ -393,7 +405,13 @@ async function switchMode(tab, mode) {
   const draft = tab.mode === "chat" ? (tab.chat?.draftText() ?? "") : tab.pendingPaste;
   tab.switching = true;
   renderChatBar();
+  // No terminal o app não vê a primeira mensagem sair: a cópia é decidida agora.
+  const empty = mode === "terminal" && isEmptyChat(tab);
   if (tab.running) await stopAndWait(tab);
+  if (empty && !(await copyIfNeeded(tab, { open: false }))) {
+    tab.switching = false;
+    return renderChatBar();
+  }
   if (tab.mode === "chat") disposeChat(tab);
   else disposeTerm(tab);
   tab.mode = mode;
@@ -602,6 +620,7 @@ async function startSession(tab, { resume = false } = {}) {
     const msg = String(err);
     tab.missing = /não existe mais/.test(msg);
     tab.error = msg;
+    tab.onReady?.(false);
   }
   renderAll();
 }
@@ -617,7 +636,14 @@ async function prepareCopy(tab, my) {
     r = await invoke("copia_preparar", { folder: tab.project.folder, cwd: tab.copy?.pasta ?? null, session: tab.copy ? null : tab.sessionId });
   } catch (err) {
     if (my !== tab.gen) return false;
-    Object.assign(tab, { preparing: false, starting: false, error: String(err) });
+    tab.preparing = false;
+    // Conversa vazia numa cópia que a limpeza já apagou: nasce outra.
+    if (tab.novo && tab.copy && !tab.moving) {
+      createCopy(tab, { asked: true });
+      return false;
+    }
+    Object.assign(tab, { starting: false, error: String(err) });
+    tab.onReady?.(false);
     renderAll();
     return false;
   }
@@ -675,6 +701,7 @@ listen("pty-exit", ({ payload }) => {
   if (waiter && waiter.gen === payload.generation) return waiter.resolve(); // troca de modo
   const tab = tabOf(payload);
   if (!tab || tab.closing) return;
+  tab.onReady?.(false);
   const wasStarting = !tab.ready;
   // Chat que nem abriu (sem login ou modelo, por exemplo): diz o motivo e oferece o terminal,
   // sem reabrir sozinho repetindo o mesmo erro.
@@ -757,7 +784,7 @@ function applyStatus(tab, payload) {
       tab.resumeAt = 0;
     }
   }
-  if (state === "working") { tab.draft = false; tab.addonKeep = false; }
+  if (state === "working") { tab.novo = false; tab.draft = false; tab.addonKeep = false; }
   else if (tab.copy && tab.piState === "working") {
     // O turno vira commit na cópia logo depois (copia.js, agent_settled).
     refreshCopy(tab);
@@ -781,6 +808,7 @@ function identifyChat(tab, id) {
   if (!id || tab.sessionId === id) return;
   if (tab.sessionId) { tab.piState = null; tab.blockedMsg = null; tab.blockedKind = null; }
   tab.sessionId = id;
+  ownSessions.add(id);
   saveTabs();
   queueChatRefresh(tab.project);
   renderTabs();
@@ -813,6 +841,24 @@ function busyReasons(tab) {
   if (tab.snap.extra?.length) r.push(`um processo do projeto está rodando (${tab.snap.extra.join(", ")})`);
   if (celularOlhando.has(tab.id)) r.push("a conversa está aberta no celular");
   return r;
+}
+
+// Conversa sem nenhuma mensagem nem texto digitado: não vale guardar. Existe no máximo uma por
+// projeto, a que está à vista; sair dela a descarta (docs/CHATS.md).
+function isEmptyChat(tab) {
+  if (tab.draft || tab.addonKeep || tab.moving || celularOlhando.has(tab.id)) return false;
+  if (tab.piState === "working" || tab.piState === "blocked" || tab.snap.sources.length || tab.snap.control) return false;
+  return tab.chat?.isEmpty() ?? tab.novo;
+}
+function discardEmpty(tab) {
+  const copy = tab.copy;
+  dropUnit(tab);
+  if (!copy?.ramo) return;
+  // Depois que o processo sai da pasta. Com algo dentro, a cópia fica no painel.
+  setTimeout(async () => {
+    const s = await invoke("copia_estado", { cwd: copy.pasta }).catch(() => null);
+    if (s && !s.aTrazer && !s.pendentes) invoke("copia_remover", { cwd: copy.pasta, apagar: true, forcar: false }).catch(() => {});
+  }, 4500);
 }
 
 function release(tab) {
@@ -1069,7 +1115,7 @@ function renderOverlay() {
   let state = null;
   if (t?.copyError) state = ["Não consegui criar a cópia", t.copyError, false, true, true, "Abrir na pasta do projeto"];
   else if (t?.setupFailed && !t.running) state = ["O script depois de criar a cópia falhou", t.setupFailed, false, true, true, "Abrir assim mesmo"];
-  else if (t?.preparing) state = ["Preparando a cópia da conversa…", `${baseName(t.project.folder)}${t.copy?.ramo ? ` · ${t.copy.ramo}` : ""}`, true, false, false];
+  else if (t?.preparing && !t.moving) state = ["Preparando a cópia da conversa…", `${baseName(t.project.folder)}${t.copy?.ramo ? ` · ${t.copy.ramo}` : ""}`, true, false, false];
   else if (t?.missing) state = ["A pasta não existe mais", t.folder, false, false, true];
   else if (t?.error && !t.running) state = ["Não consegui abrir o estúdio", t.error, false, true, true];
   else if (t?.crashed && !t.running) state = ["O estúdio desta aba caiu", `Ele caiu ${t.crashes.length} vezes em 5 minutos e não reabre sozinho para não repetir o erro sem fim.`, false, true, true];
@@ -1125,17 +1171,26 @@ function celularProjeto(pasta) {
   return p;
 }
 // Os pedidos do celular usam as mesmas funções da interface; devolvem a conversa aberta.
-function celularAcao({ tipo, pasta, sessionId, tab }) {
+async function celularAcao({ tipo, pasta, sessionId, tab }) {
   if (tipo === "projeto") {
     openProject(pasta);
     return active?.id ?? null;
   }
   const p = celularProjeto(pasta);
   if (tipo === "nova") {
+    // A primeira mensagem do celular não passa pelo campo do PC: a cópia é decidida ao abrir.
+    const want = await needsCopy(p);
+    const cur = p.current;
+    if (cur && reusable(cur) && !!cur.copy === want) {
+      activate(cur);
+      return cur.id;
+    }
     const t = makeTab(p, crypto.randomUUID());
+    t.novo = true;
     tabs.push(t);
     activate(t);
-    startSession(t);
+    if (want) createCopy(t, { asked: false });
+    else startSession(t);
     return t.id;
   }
   if (tipo === "conversa" && sessionId) {
@@ -1175,7 +1230,9 @@ function activate(tab) {
   const prev = active;
   if (prev && prev !== tab) showUnit(prev, false);
   active = tab;
+  const was = tab.project.current;
   tab.project.current = tab;
+  if (was && was !== tab && tabs.includes(was) && isEmptyChat(was)) discardEmpty(was);
   tab.unseen = false;
   if (tab.sessionId) tab.project.unseen.delete(tab.sessionId);
   if (prev?.project !== tab.project || !tab.project.list) refreshChats(tab.project);
@@ -1228,18 +1285,83 @@ function openProject(folder) {
 // ---- chats do projeto (docs/CHATS.md)
 // Chat novo: o id nasce aqui e o estúdio abre com --session-id <id> (o arquivo só aparece depois
 // da primeira mensagem). O chat anterior continua rodando; parado, é solto pela varredura.
-// Numa cópia (docs/COPIAS.md) quando pedido, ou sozinho quando outra conversa do projeto já está aberta.
-async function newChat(project = active?.project, { copy = false } = {}) {
+// Se a conversa à vista ainda está vazia, é ela que serve. Numa cópia (docs/COPIAS.md) quando pedido;
+// sozinha, a cópia só nasce com a primeira mensagem (copyIfNeeded). `fresh`: o Pi precisa reabrir.
+function newChat(project = active?.project, { copy = false, fresh = false } = {}) {
   if (!project || project.current?.missing) return;
   closeChatMenu();
-  const live = chatsOf(project).some((t) => !t.copy && (t.running || t.starting));
-  const want = copy || (await invoke("copia_precisa", { folder: project.folder, live }).catch(() => false));
-  if (!projects.includes(project)) return;
+  const cur = project.current;
+  if (!fresh && cur && reusable(cur) && !!cur.copy === copy) {
+    activate(cur);
+    focusUnit(cur);
+    return;
+  }
   const tab = makeTab(project, crypto.randomUUID());
+  tab.novo = true;
   tabs.push(tab);
   activate(tab);
-  if (want) createCopy(tab, { asked: copy });
+  if (copy) createCopy(tab, { asked: true });
   else startSession(tab);
+}
+function reusable(tab) {
+  return isEmptyChat(tab) && !tab.exited && !tab.error && !tab.copyError && !tab.setupFailed && !tab.preparing;
+}
+
+// Outra conversa trabalhando agora na pasta do projeto? As deste Desktop, pelo estado; as de fora
+// (um terminal), pelo arquivo. Conversa vazia, parada ou encerrada não conta.
+function needsCopy(project, except = null) {
+  const live = chatsOf(project).some((t) => t !== except && !t.copy && t.running && (t.piState === "working" || t.piState === "blocked"));
+  return invoke("copia_precisa", { folder: project.folder, live, own: [...ownSessions] }).catch(() => false);
+}
+
+// Primeira mensagem da conversa: se outra estiver trabalhando no projeto, esta passa para uma cópia
+// antes de a mensagem sair. Devolve se a mensagem pode seguir.
+async function copyIfNeeded(tab, { open = true } = {}) {
+  if (tab.copy || tab.noCopy || !(tab.chat?.isEmpty() ?? tab.novo)) return true;
+  tab.moving = true;
+  try {
+    if (!(await needsCopy(tab.project, tab))) return tabs.includes(tab);
+    // O aviso fica junto do campo, sem cobrir o texto que espera para seguir.
+    const wait = "Outra conversa está trabalhando neste projeto. Preparando uma cópia só para esta; a mensagem segue sozinha.";
+    tab.preparing = true;
+    tab.chat?.hold(wait);
+    renderAll();
+    let r;
+    try {
+      r = await invoke("copia_criar", { folder: tab.project.folder });
+    } catch (err) {
+      tab.preparing = false;
+      renderAll();
+      tab.chat?.note(`Não consegui criar a cópia, então esta conversa segue na pasta do projeto. ${err}`, "warn");
+      return tabs.includes(tab);
+    }
+    if (tabs.includes(tab) && tab.running) await stopAndWait(tab);
+    if (!tabs.includes(tab)) {
+      invoke("copia_remover", { cwd: r.copia.pasta, apagar: true, forcar: true }).catch(() => {});
+      return false;
+    }
+    Object.assign(tab, { preparing: false, copy: r.copia, folder: r.copia.pasta, autoCopy: true });
+    if (r.scriptFalhou) {
+      Object.assign(tab, { setupFailed: r.scriptFalhou, starting: false, draft: !!tab.chat?.hasDraft() });
+      renderAll();
+      return false;
+    }
+    if (!open) return true;
+    const ready = new Promise((resolve) => {
+      tab.onReady = resolve;
+      setTimeout(() => resolve(false), 60_000);
+    });
+    startSession(tab);
+    tab.chat?.hold(wait); // a reabertura limpa os avisos
+    tab.draft = true; // o texto continua no campo
+    const ok = await ready;
+    tab.onReady = null;
+    refreshCopy(tab);
+    return ok && tabs.includes(tab);
+  } finally {
+    tab.moving = false;
+    tab.chat?.hold(null);
+  }
 }
 
 async function createCopy(tab, { asked }) {
@@ -1256,7 +1378,7 @@ async function createCopy(tab, { asked }) {
     return;
   }
   if (!tabs.includes(tab)) return invoke("copia_remover", { cwd: r.copia.pasta, apagar: true, forcar: true }).catch(() => {});
-  Object.assign(tab, { preparing: false, copy: r.copia, folder: r.copia.pasta, fresh: true });
+  Object.assign(tab, { preparing: false, copy: r.copia, folder: r.copia.pasta });
   if (r.scriptFalhou) { tab.setupFailed = r.scriptFalhou; renderAll(); return; }
   startSession(tab);
 }
@@ -1264,7 +1386,16 @@ async function createCopy(tab, { asked }) {
 // "Cancelar" na cópia que não abriu: volta a outro chat do projeto, e a cópia nova e vazia sai.
 function cancelCopyTab(tab) {
   const p = tab.project;
-  const copy = tab.fresh ? tab.copy : null;
+  const copy = tab.novo ? tab.copy : null;
+  if (tab.autoCopy) {
+    // A cópia veio sozinha: a conversa volta à pasta do projeto, com o texto ainda no campo.
+    Object.assign(tab, { copy: null, copyState: null, folder: p.folder, setupFailed: null, autoCopy: false, noCopy: true });
+    startSession(tab);
+    tab.draft = !!tab.chat?.hasDraft();
+    if (copy) invoke("copia_remover", { cwd: copy.pasta, apagar: true, forcar: true }).catch(() => {});
+    return renderAll();
+  }
+  tab.novo = false; // quem apaga a cópia é esta função
   const other = chatsOf(p).find((t) => t !== tab);
   if (other) activate(other);
   else {
@@ -2598,7 +2729,7 @@ addonsPanel = createAddons({
   fresh(project) {
     if (addonsProject() !== project) return false;
     if (active.terminalUsed || !active.addonAck) active.addonKeep = true; // a varredura não solta um possível rascunho ao sair
-    newChat(project);
+    newChat(project, { fresh: true });
     return true;
   },
   async inspectMcp(project) {
@@ -2668,6 +2799,8 @@ globalThis.__TEST_BRIDGE__ = {
       crashed: t.crashed,
       piState: t.piState,
       draft: t.draft,
+      empty: isEmptyChat(t),
+      copy: t.copy?.ramo ?? null,
       signal: tabSignal(t)[0],
       needs: t.needsSince ? needsText(t) : null,
       busy: busyReasons(t),
