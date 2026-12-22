@@ -196,4 +196,6 @@ npm.cmd run test:setup   # instala num perfil descartável e confere a preserva�
 
 ## Licença
 
-[MIT](LICENSE). Partes do perfil vêm de projetos de terceiros e mantêm as licenças originais. A origem de cada uma está em [`perfil/NOTICE.md`](perfil/NOTICE.md).
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Qualquer pessoa ou empresa pode usar, alterar e distribuir o projeto, menos a Anthropic e as empresas ligadas a ela, que não recebem direito nenhum, inclusive para treinar IA. Quem usa o Claude como ferramenta no próprio trabalho não tem restrição. O código é público, mas a licença não é de código aberto na definição da OSI. As versões publicadas antes de 22/12/2026 saíram sob a MIT.
+
+Partes do perfil vêm de projetos de terceiros e mantêm as licenças originais. A origem de cada uma está em [`perfil/NOTICE.md`](perfil/NOTICE.md).
