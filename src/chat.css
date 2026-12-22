@@ -504,13 +504,26 @@
 
 /* comandos com barra */
 /* Opaco: está dentro do campo, que já desfoca o fundo, e um desfoque aninhado não alcança a conversa. */
-.cx-slash { position: absolute; left: 10px; right: 10px; bottom: calc(100% + 8px); z-index: 8; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; background: #23262f; box-shadow: var(--modal-shadow); animation: cx-pk-rise .22s var(--out) both; }
+.cx-slash { position: absolute; left: 10px; right: 10px; bottom: calc(100% + 8px); z-index: 8; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: #23262f; box-shadow: var(--modal-shadow); animation: cx-pk-rise .22s var(--out) both; }
 .cx-slash[hidden] { display: none; }
-.cx-slash-row { display: flex; align-items: baseline; gap: 10px; height: 30px; padding: 0 10px; border-radius: 8px; align-items: center; cursor: pointer; min-width: 0; }
+.cx-slash-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--l3) transparent; }
+.cx-slash-group { padding: 8px 10px 6px; font: 500 12px/1 var(--sans); color: var(--t4); }
+.cx-slash-group:not(:first-child) { margin-top: 6px; }
+.cx-slash-row { scroll-margin: 6px; display: flex; align-items: baseline; gap: 10px; height: 30px; padding: 0 10px; border-radius: 8px; align-items: center; cursor: pointer; min-width: 0; }
 .cx-slash-row b { font: 500 13px/1 var(--mono); color: var(--t1); flex: none; }
 .cx-slash-row span { font: 13px/1 var(--sans); color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cx-slash-row:hover { background: var(--fill-2); }
 .cx-slash-row.sel { background: var(--fill-3); }
+/* Altura fixa de duas linhas de texto: trocar de comando não mexe na lista. */
+.cx-slash-help { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 11px; background: var(--fill-1); box-shadow: 0 -1px 0 var(--fill-2); font: 13px/18px var(--sans); color: var(--t2); }
+.cx-slash-help p { margin: 0; height: 36px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.cx-slash-help b { font-weight: 500; color: var(--t1); margin-right: 4px; }
+.cx-slash-help > div { display: flex; align-items: center; gap: 12px; min-height: 20px; }
+.cx-slash-help .ex { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-slash-help code { font: 12.5px/1 var(--mono); color: var(--t1); }
+.cx-slash-help .key { flex: none; color: var(--t3); }
+.cx-slash-help kbd { font: 500 11px/1 var(--sans); padding: 2px 5px; border-radius: 5px; background: var(--fill-3); color: var(--t2); }
+.cx-slash.short .cx-slash-help > div { display: none; }
+@media (max-width: 560px) { .cx-slash:not(.short) .cx-slash-help p { height: 72px; -webkit-line-clamp: 4; } .cx-slash-help .key { display: none; } }
 
 /* campo dobrado sob uma pergunta: pílula de 36 px */
 .cx-editor.folded { min-height: 36px; padding: 6px 12px 6px 18px; gap: 0; background: rgb(40 44 52 / 72%); }

@@ -217,7 +217,7 @@ export function createChat({ host, send, hooks, piVersion, appVersion }) {
           <div class="cx-chips" hidden></div>
           <div class="cx-fold-caption"></div>
           <div class="cx-line"><textarea rows="1" spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Mensagem para o agente"></textarea><div class="cx-ph" aria-hidden="true"></div></div>
-          <div class="cx-slash" role="listbox" hidden></div>
+          <div class="cx-slash" hidden></div>
           <div class="cx-bar">
             <button type="button" class="cx-model" data-act="picker" title="Modelo e esforço (Ctrl+M)"><span class="cx-effort" title="Esforço: clique para trocar"></span><span class="cx-model-name">Modelo</span>${ico("chev", "ico chev")}</button>
             <button type="button" class="cx-mode" data-act="access" title="Onde o agente pode trabalhar: abre Complementos">${ico("shield")}<span class="cx-mode-t">Pasta do projeto</span></button>
@@ -485,7 +485,7 @@ export function createChat({ host, send, hooks, piVersion, appVersion }) {
       st.loaded = true;
       schedule();
       request("get_available_thinking_levels").then((r) => { st.levels = r.levels ?? []; renderBar(); }, () => {});
-      request("get_commands").then((r) => { st.commands = r.commands ?? []; }, () => {});
+      request("get_commands").then((r) => { st.commands = r.commands ?? []; renderSlash(); }, () => {});
       if (s.isStreaming) {
         st.working = true;
         st.workStart = Date.now();
@@ -1023,41 +1023,118 @@ export function createChat({ host, send, hooks, piVersion, appVersion }) {
   });
 
   // ---- comandos com barra
+  // Nome, o que faz, quando usar e um exemplo. O menu mostra os dois últimos no comando selecionado.
   const BUILTIN = [
-    ["model", "Trocar o modelo e o esforço"],
-    ["thinking", "Trocar o esforço do raciocínio"],
-    ["new", "Começar um chat novo neste projeto"],
-    ["resume", "Abrir outra conversa do projeto"],
-    ["name", "Dar um nome a esta conversa"],
-    ["compact", "Resumir a conversa para liberar contexto"],
-    ["copy", "Copiar a última resposta"],
-    ["export", "Exportar a conversa em HTML"],
-    ["session", "Ver o uso de tokens da conversa"],
-    ["reload", "Reabrir o agente com os ajustes novos"],
-    ["login", "Entrar numa conta (abre o terminal)"],
-    ["settings", "Ajustes do Pi (abre o terminal)"],
+    ["model", "Trocar o modelo e o esforço", "A tarefa pede um modelo mais forte, mais rápido ou mais barato.", "/model"],
+    ["thinking", "Trocar o esforço do raciocínio", "O problema é difícil e vale pensar mais, ou é simples e dá para ir mais rápido.", "/thinking high"],
+    ["new", "Começar um chat novo neste projeto", "O assunto mudou e a conversa atual não ajuda no próximo pedido.", "/new"],
+    ["resume", "Abrir outra conversa do projeto", "Você quer continuar algo que começou em outra conversa.", "/resume"],
+    ["name", "Dar um nome a esta conversa", "Você vai voltar a esta conversa e quer achá-la fácil na lista.", "/name Menu de comandos"],
+    ["compact", "Resumir a conversa para liberar contexto", "O contexto está enchendo, mas você quer seguir na mesma conversa. Dá para dizer o que preservar.", "/compact mantenha as decisões de design"],
+    ["copy", "Copiar a última resposta", "Você quer colar a resposta em outro lugar.", "/copy"],
+    ["export", "Exportar a conversa em HTML", "Você quer guardar ou mostrar a conversa fora do Estúdio.", "/export"],
+    ["session", "Ver o uso de tokens da conversa", "Você quer saber quanto a conversa já consumiu.", "/session"],
+    ["reload", "Reabrir o agente com os ajustes novos", "Você mudou skills, extensões ou instruções e quer usá-las nesta conversa.", "/reload"],
+    ["login", "Entrar numa conta (abre o terminal)", "Falta entrar num provedor, ou o acesso expirou.", "/login"],
+    ["settings", "Ajustes do Pi (abre o terminal)", "Você quer mudar uma preferência do agente que não aparece no chat.", "/settings"],
   ];
+  // Atalhos do Estúdio (perfil/prompts), na ordem em que costumam entrar num trabalho.
+  const STUDIO = [
+    ["entrevista", "Fazer perguntas até fechar a ideia, antes de criar", "A ideia ainda está vaga ou tem muitas decisões em aberto. O agente pergunta, anota o combinado e espera seu ok.", "/entrevista um app para controlar meu estoque"],
+    ["prove", "Mostrar que a mudança funciona, com antes e depois", "O agente disse que terminou e você quer ver a prova no produto rodando.", "/prove o login com senha errada"],
+    ["revisar", "Revisar a mudança com agentes independentes", "A mudança é grande ou arriscada, antes de publicar. O agente corrige os problemas graves que confirmar.", "/revisar a tela de pagamento"],
+    ["elegante", "Refazer a solução de um jeito mais limpo", "Funciona, mas ficou remendado depois de várias tentativas.", "/elegante o menu de comandos"],
+    ["passagem", "Preparar a continuação em outra conversa", "A conversa ficou longa ou você vai parar por hoje. O agente salva o estado e devolve uma mensagem para colar.", "/passagem terminar os testes"],
+    ["atualizar", "Atualizar os componentes do Estúdio", "Saiu versão nova de um componente. Só funciona no projeto do Estúdio Desktop.", "/atualizar codegraph"],
+  ];
+  const EXTENSIONS = [
+    ["fast", "Ligar ou desligar o modo rápido", "Você tem pressa e aceita gastar mais. Só vale para modelos da OpenAI.", "/fast on"],
+    ["mcp", "Gerenciar os servidores MCP (abre o terminal)", "Uma ferramenta externa pede login ou parou de responder.", "/mcp"],
+  ];
+  // Mexem só na barra do terminal: no chat não teriam efeito.
+  const NO_EFFECT = new Set(["hud", "status", "header"]);
+  // O agente já escolhe a skill pela tarefa; chamar pelo nome garante que ela entre.
+  const SKILLS = [
+    ["estudio", "Criar um produto completo a partir de uma ideia", "Projeto novo, do documento de design até o teste.", "um site para minha padaria"],
+    ["ui", "Desenhar telas e a direção visual", "Uma tela nova, ou uma que precisa de outra cara.", "redesenhe a tela inicial"],
+    ["make-interfaces-feel-better", "Polir os detalhes da interface", "A tela funciona, mas parece sem acabamento.", "melhore os botões e as animações"],
+    ["ux-heuristics", "Avaliar se a tela é fácil de usar", "As pessoas se perdem, ou você quer uma revisão de usabilidade.", "avalie o cadastro"],
+    ["design-everyday-things", "Descobrir por que algo confunde", "As pessoas erram sempre no mesmo ponto.", "por que ninguém acha o botão de salvar?"],
+    ["qa", "Testar o produto como uma pessoa usaria", "Antes de entregar, ou para reproduzir um problema.", "teste o fluxo de compra"],
+    ["codigo", "Escrever ou corrigir código com verificação", "Uma mudança de código em qualquer linguagem.", "corrija o erro ao salvar"],
+    ["fundacoes", "Definir ou consertar a arquitetura", "Escolher as tecnologias, ou quando cada mudança quebra outra parte.", "organize onde os dados ficam salvos"],
+    ["repositorio", "Preparar o GitHub e o README", "Você vai publicar o projeto ou melhorar a página dele.", "escreva o README"],
+    ["javascript", "Trabalhar em JavaScript ou TypeScript", "O projeto usa Node, Vite, React ou parecido.", "atualize as dependências"],
+    ["python", "Trabalhar em Python", "Scripts, automações e programas em Python.", "gere o executável"],
+    ["rust", "Trabalhar em Rust e Tauri", "O projeto tem código Rust ou é um app Tauri.", "corrija os avisos do clippy"],
+    ["cpp", "Trabalhar em C ou C++", "O projeto compila com MSVC ou CMake.", "corrija o erro de compilação"],
+  ].map(([n, d, w, e]) => [`skill:${n}`, d, w, `/skill:${n} ${e}`]);
   const TERMINAL_ONLY = new Set(["login", "logout", "settings", "mcp", "trust", "hotkeys", "scoped-models", "llama", "share", "bug", "import", "changelog", "tree", "fork", "clone", "quit", "exit"]);
   const RUN_NOW = new Set(["model", "thinking", "new", "resume", "compact", "copy", "export", "session", "reload", "login", "settings"]);
   let slashSel = 0;
+  const guide = ([name, desc, when, how]) => ({ name, desc, when, how });
   function slashItems() {
     const v = input.value;
     if (!/^\/[\w:.-]*$/.test(v)) return [];
     const word = v.slice(1).toLowerCase();
-    const own = BUILTIN.map(([n, d]) => ({ name: n, desc: d }));
-    const ext = st.commands.map((c) => ({ name: c.name, desc: c.description ?? (c.source === "skill" ? "Skill" : c.source === "prompt" ? "Atalho" : "") }));
+    const from = (source) => st.commands.filter((c) => c.source === source).map((c) => ({ name: c.name, desc: c.description ?? "" }));
+    const has = new Set(st.commands.map((c) => c.name));
+    // Só o que este perfil tem; um item sem guia aparece depois, com a descrição dele.
+    const guided = (guides, source) => [...guides.map(guide).filter((c) => has.has(c.name)), ...from(source)];
+    const groups = [
+      ["Atalhos do Estúdio", guided(STUDIO, "prompt")],
+      ["Conversa e ajustes", BUILTIN.map(guide)],
+      ["Extensões", guided(EXTENSIONS, "extension").filter((c) => !NO_EFFECT.has(c.name))],
+      ["Skills", guided(SKILLS, "skill")],
+    ];
     const seen = new Set();
-    return [...own, ...ext].filter((c) => !seen.has(c.name) && seen.add(c.name) && c.name.toLowerCase().startsWith(word)).slice(0, 8);
+    return groups.flatMap(([group, list]) =>
+      list
+        .filter((c) => !seen.has(c.name) && seen.add(c.name) && (c.name.toLowerCase().startsWith(word) || c.name.toLowerCase().startsWith(`skill:${word}`)))
+        .map((c) => ({ ...c, group })));
   }
+  let slashList = [];
   function renderSlash() {
-    const list = slashItems();
-    slashEl.hidden = !list.length;
-    if (!list.length) return;
-    slashSel = Math.min(slashSel, list.length - 1);
-    slashEl.innerHTML = list
-      .map((c, i) => `<div class="cx-slash-row${i === slashSel ? " sel" : ""}" role="option" aria-selected="${i === slashSel}" data-act="slash" data-name="${esc(c.name)}"><b>/${esc(c.name)}</b><span>${esc(oneLine(c.desc, 90))}</span></div>`)
-      .join("");
+    slashList = slashItems();
+    slashEl.hidden = !slashList.length;
+    if (!slashList.length) {
+      slashSel = 0;
+      return;
+    }
+    slashSel = Math.min(slashSel, slashList.length - 1);
+    slashEl.innerHTML = `<div class="cx-slash-list" role="listbox" aria-label="Comandos">${slashList
+      .map((c, i) => `${c.group !== slashList[i - 1]?.group ? `<div class="cx-slash-group" role="presentation">${c.group}</div>` : ""}<div class="cx-slash-row" role="option" data-act="slash" data-i="${i}" data-name="${esc(c.name)}"><b>/${esc(c.name)}</b><span>${esc(oneLine(c.desc, 90))}</span></div>`)
+      .join("")}</div><div class="cx-slash-help" aria-live="polite"></div>`;
+    // Cabe entre o topo do chat e o campo; o resto rola.
+    const room = q(".cx-editor").getBoundingClientRect().top - root.getBoundingClientRect().top - 20;
+    slashEl.style.maxHeight = `${Math.max(120, Math.min(440, room))}px`;
+    slashEl.classList.toggle("short", room < 230);
+    markSlash(true);
   }
+  // Troca só a marca e a explicação: a lista não é refeita e a rolagem fica onde está.
+  function markSlash(scroll) {
+    const c = slashList[slashSel];
+    const box = slashEl.querySelector(".cx-slash-list");
+    for (const row of box.querySelectorAll(".cx-slash-row")) {
+      const on = +row.dataset.i === slashSel;
+      row.classList.toggle("sel", on);
+      row.setAttribute("aria-selected", on);
+      if (on && scroll) {
+        if (slashSel === 0) box.scrollTop = 0;
+        else row.scrollIntoView({ block: "nearest" });
+      }
+    }
+    const enter = RUN_NOW.has(c.name) ? "executa" : input.value === `/${c.name}` ? "envia" : "completa";
+    slashEl.querySelector(".cx-slash-help").innerHTML =
+      `<p>${c.when ? `<b>Quando usar</b> ${esc(c.when)}` : esc(oneLine(c.desc, 260))}</p>` +
+      `<div><span class="ex">${c.how ? `<b>Exemplo</b> <code>${esc(c.how)}</code>` : ""}</span><span class="key"><kbd>Enter</kbd> ${enter}</span></div>`;
+  }
+  slashEl.addEventListener("pointermove", (e) => {
+    const row = e.target.closest(".cx-slash-row");
+    if (!row || +row.dataset.i === slashSel) return;
+    slashSel = +row.dataset.i;
+    markSlash(false);
+  });
   function pickSlash(name) {
     input.value = `/${name} `;
     slashSel = 0;
@@ -1224,11 +1301,11 @@ export function createChat({ host, send, hooks, piVersion, appVersion }) {
 
   input.addEventListener("keydown", (e) => {
     if (!slashEl.hidden) {
-      const list = slashItems();
+      const list = slashList;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
-        renderSlash();
+        markSlash(true);
         return;
       }
       const pick = list[slashSel];
