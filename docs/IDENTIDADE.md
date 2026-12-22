@@ -7,6 +7,7 @@ O Estúdio usa o Pi como motor, mas se apresenta com marca própria, em portugu�
 - **Nome:** Estúdio. No texto corrido, "o Estúdio". O app instalado é o "Estúdio Desktop".
 - **Lema:** "Do pedido ao teste, conversando em português."
 - **Tom:** direto, com verbos de ação e sem jargão de código. Fala com quem pede o trabalho, não com quem programa o motor. Não usa exclamações nem emoji.
+- **Versão do Estúdio:** no Desktop, vem logo abaixo do nome, antes do motor, no topo de cada conversa e na tela inicial. É a do aplicativo instalado.
 - **Crédito ao motor:** "motor Pi" e a versão aparecem discretos ao lado do nome. O Pi tem licença MIT e o crédito fica no `NOTICE.md` do perfil.
 
 ## Marca

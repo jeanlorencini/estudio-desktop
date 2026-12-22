@@ -27,7 +27,7 @@ Decidido com o Jean em 2026-12-21. Cada conversa passa a abrir num chat com a me
 
   A parte B traz tons dos padrões Geist e precisa ser convertida para o titanium da parte A. Em caso de dúvida, vale o pixel medido.
 - **Fontes:** Geist na interface e Ioskeley Mono Term no código. As duas estão em `public/fonts/chat/`, com o OFL de cada uma.
-- **Cabeçalho:** onde o Tern mostra "Codex 2.16.1", o Estúdio mostra a própria marca e a versão do Pi, com as mesmas medidas e animação.
+- **Cabeçalho:** onde o Tern mostra "Codex 2.16.1", o Estúdio mostra a própria marca, a versão do aplicativo e a do Pi ("versão 0.9.2 · motor Pi 1.10.0"), com as mesmas medidas e animação.
 - **Origem:** o CSS foi reescrito a partir do Tern. A licença está em [chat/TERN-LICENSE.txt](chat/TERN-LICENSE.txt) e a origem também entra no `NOTICE` do app.
 
 ## Peças da tela

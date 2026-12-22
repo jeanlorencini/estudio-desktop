@@ -27,6 +27,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 
 ## Feito por último
 
+- Conversas vazias e cópias sem necessidade (2026-12-22, Desktop 0.9.2): uma conversa vazia por projeto, cópia decidida na primeira mensagem e só com outra conversa trabalhando, limpeza das cópias nunca usadas e versão do Estúdio à vista. Detalhes em [CHATS.md](CHATS.md), [COPIAS.md](COPIAS.md) e DECISOES.md. Falta instalar o NSIS e provar pelo celular, no modo terminal e com o script "depois de criar" falhando na primeira mensagem.
 - Cópias das conversas (2026-12-20, sem commit): worktree por conversa no desenho do Cezar 0.22, fechado com o Jean pergunta a pergunta. Desenho em [COPIAS.md](COPIAS.md), decisão e prova em DECISOES.md.
   - Arquivos novos: `src-tauri/src/copias.rs`, `components/complementos/copia.js`, `src/copias.js` e `src/copias.css`.
   - Arquivos alterados: `lib.rs`, `pty.rs`, `preload.cjs`, `bridge.js` e `main.js`.
@@ -36,7 +37,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 - `prompt.md` (2026-12-20): frase para conferir o computador antes de perguntar ou supor; prova `conferir1`, 0 de 3 contra 3 de 3.
 - Armadilhas das sessões reais (2026-12-20, ver DECISOES.md): seção "Ritmo e conversa" no `minhas-instrucoes.md`, "Gotchas" na `qa` e o atalho `/passagem`. O que falta decidir está em [RASCUNHO-MELHORIAS.md](RASCUNHO-MELHORIAS.md), temporário.
 - Do `claude-code-best-practice` (2026-12-20, ver DECISOES.md): a compactação após pausa usa a próxima mensagem como foco, o `reviewer` foi reescrito, e há os atalhos `/revisar`, `/prove`, `/elegante` e `/entrevista` em `perfil/prompts/`. Os `TAREFA*.md` foram para `docs/historico/`. A prova `scripts/prova/explorar` derrubou a ideia de mandar um scout antes de explorar, e a `scripts/prova/revisor` compara definições do `reviewer` numa mudança com defeitos plantados.
-- Commit `cb6da67` (2026-12-20) com tudo acima, menos o que fica fora do Git de propósito: `perfil/prompts/`, `perfil/extensions/memoria*`, `scripts/prova/explorar/` e `scripts/prova/revisor/`. O `LICENSE.txt` (MITNC, de 19/12) também ficou fora: não é deste trabalho, falta o Jean decidir. Itens anteriores: [historico/ESTADO-ate-2026-12-15.md](historico/ESTADO-ate-2026-12-15.md).
+- Commit `cb6da67` (2026-12-20) com tudo acima. O que tinha ficado fora (`perfil/prompts/`, `perfil/extensions/memoria*`, `scripts/prova/explorar/` e `scripts/prova/revisor/`) entrou em 2026-12-22, a pedido do Jean. O `LICENSE.txt` (MITNC, de 19/12, em nome de outro titular) contradizia o `LICENSE` e foi para a Lixeira: vale só a MIT. Itens anteriores: [historico/ESTADO-ate-2026-12-15.md](historico/ESTADO-ate-2026-12-15.md).
 
 ## Não verificado
 

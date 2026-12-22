@@ -4,7 +4,12 @@ Pedido do Jean (2026-12-20): cada conversa pode trabalhar numa cópia isolada do
 
 ## Quando uma conversa ganha cópia
 
-- **Sozinha, quando já houver outra conversa aberta no projeto.** "Aberta" quer dizer uma das duas coisas: um chat do projeto vivo no Desktop, trabalhando na pasta do projeto, ou uma conversa da pasta do projeto gravada nos últimos 10 min. A primeira conversa continua na pasta do projeto, como antes.
+- **Sozinha, ao enviar a primeira mensagem, se outra conversa estiver trabalhando na pasta do projeto naquele momento** (2026-12-22). Antes contava qualquer conversa aberta, mesmo vazia, ou gravada nos últimos 10 min, mesmo encerrada, e a cópia nascia ao abrir.
+  - "Trabalhando" quer dizer o agente no meio de um turno ou esperando uma resposta. Para uma conversa de fora do Desktop (um terminal), vale um turno sem fim gravado há menos de 10 min.
+  - Conversa vazia, parada ou encerrada não conta, e abrir uma conversa nunca cria cópia sozinho.
+  - A mensagem espera no campo, com um aviso acima dele, e segue sozinha quando a cópia abre. Se a cópia não puder ser criada, a conversa segue na pasta do projeto e avisa.
+  - No terminal o app não vê a mensagem sair: a decisão é tomada ao trocar uma conversa vazia para o terminal. Do celular, ao abrir a conversa.
+  - Limite aceito: se uma conversa parada voltar a trabalhar enquanto outra usa a mesma pasta, as duas ficam juntas nela. O agente recebe o aviso de outra sessão.
 - **Quando você pede**, com "Nova conversa em cópia" no seletor de conversas.
 - Só em projeto com Git. Sem Git, a conversa abre na pasta do projeto com o aviso de outra sessão de hoje, e o painel oferece **Iniciar Git aqui**.
 - A cópia automática pode ser desligada por projeto no painel.
@@ -44,6 +49,7 @@ Os botões ficam desligados enquanto o agente trabalha ou há texto digitado. "T
 ## Limpeza (padrões do Cezar)
 
 - Uma varredura roda ao abrir o Desktop e a cada 15 min.
+- **Uma cópia que nunca foi usada é apagada com o ramo**: sem conversa gravada, sem commit próprio, sem nada solto na pasta e fechada há mais de 1 h. A cópia pedida e abandonada vazia sai logo ao trocar de conversa.
 - **Recolher** apaga só a pasta e mantém o ramo; retomar a conversa recria a pasta e roda o script de novo. Uma cópia sem conversa aberta e sem atividade há 24 h é recolhida se estiver parada há 7 dias ou se estiver além das 10 mais recentes do projeto.
 - **Nunca é recolhida** se tiver algo não commitado, se tiver um `.env` diferente do projeto ou se o script "Antes de remover" falhar. A falha do script aparece no painel.
 - **Apagar** (no painel, com confirmação) apaga a pasta e o ramo, e a conversa sai da lista.
