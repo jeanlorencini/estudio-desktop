@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn session_dir_like_pi() {
         assert_eq!(
-            sessions_dir_in(Path::new(r"C:\Users\x"), r"E:\projetos\tv\app"),
+            sessions_dir_in(Path::new(r"C:\Users\x"), r"E:\projetos\meu\app"),
             PathBuf::from(r"C:\Users\x\.pi-estudio\agent\sessions\--E--projetos-meu-app--")
         );
     }
