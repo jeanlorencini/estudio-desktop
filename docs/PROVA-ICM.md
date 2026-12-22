@@ -4,7 +4,7 @@
 
 ## Como foi feita
 
-- Objeto: o subsistema real de [Complementos por projeto](COMPLEMENTOS.md) no Estúdio 0.7.0 em desenvolvimento, numa cópia congelada de 248 arquivos (base Git `4f39ae3` e alterações locais). A e B começaram com os mesmos bytes das fontes e as mesmas dependências.
+- Objeto: o subsistema real de [Complementos por projeto](COMPLEMENTOS.md) no Estúdio 0.7.0 em desenvolvimento, numa cópia congelada de 248 arquivos (base Git `0505d29` e alterações locais). A e B começaram com os mesmos bytes das fontes e as mesmas dependências.
 - A: perfil atual. B: o mesmo perfil, mais [ICM Architect `8bc2f56`](https://github.com/RinDig/icm-architect/tree/8bc2f5610d3843b3ffa31a142effe6b6337fef3c), um mapa em `docs/map/` na cópia e uma linha de roteamento no `AGENTS.md` da cópia. Preservou-se o MIT e o texto original da skill; um apêndice temporário manteve o código, o design e o QA como fontes, dispensou aprovações extras para o trabalho local autorizado e usou CodeGraph em vez de instalar outro indexador.
 - Quatro sessões Pi 1.8.0, sem histórico compartilhado, `cliproxy/claude-opus-5-5` com esforço `medium`, CodeGraph 1.6.2 configurado e indexado nos dois lados. Mesma tarefa por par, ordem C1 A→B e I1 B→A. Uma sessão separada criou o mapa sem receber as tarefas; outra mediu sua manutenção após o patch de B.
 - Usou-se uma cópia de [rodar.sh](../scripts/prova/rodar.sh) com o snapshot real, o overlay B e sem sentinelas web; [analisar.py](../scripts/prova/analisar.py) leu o uso. Antes de rodar, foram congelados tarefas, escores e testes ocultos (manifesto `189ebdb4750d03dd4053e3b724e102516bdeeb13e60b7936af961350d1f798ef`). O mapa foi verificado e congelado antes das quatro células. Não se repetiu nenhuma célula.
