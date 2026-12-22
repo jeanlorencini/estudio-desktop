@@ -79,6 +79,7 @@ O mapa completo, com linhas de código e protocolo, está em [chat/mapa-rpc.md](
   - **Troca de modo** (botão "Terminal"/"Chat" na barra da conversa, ou Ctrl+Shift+M): encerra um processo, espera ele sair e abre o outro com `--session <id>`. Nunca há dois processos na mesma conversa. Se o agente estiver trabalhando ou esperando resposta, ou se houver texto não enviado no terminal, o app pergunta antes. O texto do campo do chat vai para o editor do terminal; se a pessoa voltar antes de ele chegar lá, ele volta ao chat.
   - A rolagem acompanha o fim só enquanto a pessoa não subiu por conta própria. Redimensionar, minimizar ou trocar de aba não tira do fim.
   - Os comandos `/model`, `/new`, `/compact`, `/name`, `/copy`, `/reload` e `/resume` são traduzidos para comandos RPC. Os que só existem no terminal (`/login`, `/settings`, `/mcp`, `/trust`) oferecem abrir o terminal.
+  - **Menu da barra (`/`):** mostra tudo o que dá para chamar, em grupos: Atalhos do Estúdio, Conversa e ajustes, Extensões e Skills. O comando selecionado (setas ou mouse) mostra embaixo quando usar, um exemplo e o que o Enter faz. Os textos ficam em `src/chat.js`; um atalho, extensão ou skill sem texto lá aparece com a descrição do próprio arquivo. `/hud`, `/status` e `/header` ficam de fora porque só mexem na barra do terminal. As skills também são achadas sem o prefixo (`/qa`).
   - Partes que podem ser reaproveitadas da versão do celular: `celular/app.js` (`htmlItem`, `md`) e `celular-core.ts` (`transcricao`).
 
 ## Aceitação
