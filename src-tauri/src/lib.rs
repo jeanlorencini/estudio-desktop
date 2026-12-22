@@ -361,6 +361,17 @@ struct InitInfo {
     panel_visible: bool,
     tabs: Vec<TabInit>,
     active_tab: usize,
+    /// Versão do Pi do perfil, mostrada no cabeçalho do chat (docs/CHAT.md).
+    pi_version: Option<String>,
+}
+
+/// `version` do package.json do Pi no runtime do perfil (o mesmo que o estudio.cmd executa).
+fn pi_version() -> Option<String> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let file = home.join(".pi-estudio").join("runtime").join("node_modules").join("@earendil-works").join("pi-coding-agent").join("package.json");
+    let text = std::fs::read_to_string(file).ok()?;
+    let v = serde_json::from_str::<serde_json::Value>(&text).ok()?.get("version")?.as_str()?.to_string();
+    (v.len() <= 32 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then_some(v)
 }
 
 #[tauri::command]
@@ -380,6 +391,7 @@ fn init(webview: Webview, state: State<AppState>) -> Result<InitInfo, String> {
             })
             .collect(),
         active_tab: cfg.active_tab,
+        pi_version: pi_version(),
     })
 }
 
@@ -685,9 +697,12 @@ fn pty_start(
     session: Option<String>,
     cols: u16,
     rows: u16,
+    mode: Option<String>,
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     ensure_ui(&webview)?;
+    // "rpc": o chat da conversa (docs/CHAT.md); sem modo, o terminal clássico.
+    let rpc = mode.as_deref() == Some("rpc");
     let cwd = std::path::Path::new(&folder);
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err("A pasta do projeto não está disponível. Abra uma pasta válida.".into());
@@ -724,24 +739,10 @@ fn pty_start(
     let new_id = session.as_deref().is_some_and(|id| recentes::session_file(&folder, id).is_none());
     let bgdesk_session = bgdesk::new_session_tag()?;
     let celular = state.celular.as_ref().map(|h| (h.url_agente(), h.registrar_aba(&tab, generation)));
-    let session = pty::spawn(
-        generation,
-        &folder,
-        &project,
-        copia_env.as_deref(),
-        session.as_deref(),
-        new_id,
-        cols,
-        rows,
-        playwright.as_deref(),
-        &bgdesk_session,
-        &preload,
-        &store,
-        celular,
-        move |bytes| {
-            let _ = on_data.send(InvokeResponseBody::Raw(bytes));
-        },
-        move |report| {
+    let on_bytes = move |bytes: Vec<u8>| {
+        let _ = on_data.send(InvokeResponseBody::Raw(bytes));
+    };
+    let on_report = move |report| {
             let ev = match report {
                 pty::Report::Status(s) => TabEvent { tab: tab_report.clone(), generation, state: Some(s), session_id: None, code: None, kind: None, message: None },
                 pty::Report::Blocked { kind, message } => {
@@ -771,12 +772,48 @@ fn pty_start(
             };
             let name = if ev.state.is_some() { "pty-status" } else { "pty-session" };
             let _ = app_report.emit_to(EventTarget::webview(UI), name, ev);
-        },
-        move |code| {
-            let ev = TabEvent { tab: tab_exit, generation, state: None, session_id: None, code, kind: None, message: None };
-            let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", ev);
-        },
-    )?;
+    };
+    let on_exit = move |code| {
+        let ev = TabEvent { tab: tab_exit, generation, state: None, session_id: None, code, kind: None, message: None };
+        let _ = app_exit.emit_to(EventTarget::webview(UI), "pty-exit", ev);
+    };
+    let session = if rpc {
+        pty::spawn_rpc(
+            generation,
+            &folder,
+            &project,
+            copia_env.as_deref(),
+            session.as_deref().map(std::ffi::OsStr::new),
+            new_id,
+            playwright.as_deref(),
+            &bgdesk_session,
+            &preload,
+            &store,
+            celular,
+            on_bytes,
+            on_report,
+            on_exit,
+        )?
+    } else {
+        pty::spawn(
+            generation,
+            &folder,
+            &project,
+            copia_env.as_deref(),
+            session.as_deref(),
+            new_id,
+            cols,
+            rows,
+            playwright.as_deref(),
+            &bgdesk_session,
+            &preload,
+            &store,
+            celular,
+            on_bytes,
+            on_report,
+            on_exit,
+        )?
+    };
     if let Some(pid) = session.pid {
         if let Some(ct) = procs::creation_time(pid) {
             let _ = root.set((pid, ct));
@@ -804,6 +841,16 @@ fn pty_write(webview: Webview, state: State<'_, AppState>, tab: String, generati
     ensure_ui(&webview)?;
     if let Some(s) = state.ptys.lock().unwrap().get_mut(&tab) {
         if s.generation == generation {
+            // No chat, cada escrita é um comando JSON inteiro numa linha (docs/chat/mapa-rpc.md §2.2).
+            if s.is_rpc() {
+                let one: serde_json::Value = serde_json::from_str(&data).map_err(|_| "comando inválido".to_string())?;
+                if !one.is_object() {
+                    return Err("comando inválido".into());
+                }
+                let mut line = one.to_string();
+                line.push('\n');
+                return s.write(line.as_bytes()).map_err(|e| e.to_string());
+            }
             s.write(data.as_bytes()).map_err(|e| e.to_string())?;
         }
     }

@@ -16,6 +16,8 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+// Estúdio: the Desktop chat (pi --mode rpc) draws the questions itself.
+import { askInChat } from "./questionnaire-chat.ts";
 
 // Types
 interface QuestionOption {
@@ -112,7 +114,7 @@ export default function questionnaire(pi: ExtensionAPI) {
 		parameters: QuestionnaireParams,
 
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
-			if (ctx.mode !== "tui") {
+			if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
 				return errorResult("Error: UI not available (running in non-interactive mode)");
 			}
 			if (params.questions.length === 0) {
@@ -125,6 +127,10 @@ export default function questionnaire(pi: ExtensionAPI) {
 				label: q.label || `Q${i + 1}`,
 				allowOther: q.allowOther !== false,
 			}));
+
+			if (ctx.mode === "rpc") {
+				return answerResult(questions, await askInChat(pi, ctx, toolCallId, questions, _signal));
+			}
 
 			const isMulti = questions.length > 1;
 			const totalTabs = questions.length + 1; // questions + Submit

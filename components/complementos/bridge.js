@@ -28,7 +28,8 @@ export function bindBridge(pi, launch, policy, host) {
   const bridgePath = physical(fileURLToPath(import.meta.url));
   const skills = new Map(), servers = new Map(), registered = new Set(), toolOwners = new Map();
   let initial, native = [], session, revision, configured, mcpStarted;
-  const reports = ctx => launch.reportAddons && ctx.mode === 'tui';
+  // Só no modo em que o Desktop abriu a conversa: a TUI ou o chat (RPC, docs/CHAT.md).
+  const reports = ctx => launch.reportAddons && ctx.mode === (launch.mode ?? 'tui');
   pi.on('session_shutdown', (_, ctx) => {
     revision = undefined;
     if (reports(ctx)) launch.reportAddons(null, false); // uma recarga que falhar não conserva o OK anterior
@@ -293,7 +294,7 @@ export function bindFolders(pi, launch, policy) {
 export default async function desktopBridge(pi) {
   if (!scope) return; // Inclusive um -e reaproveitado fora de uma aba do Desktop.
   if (scope.openPlan) localRequire('./trail.cjs').bindPlan(pi, scope.openPlan, ctx =>
-    physical(ctx.cwd) === key(scope.workdir) && physical(ctx.sessionManager.getCwd()) === key(scope.workdir));
+    physical(ctx.cwd) === key(scope.workdir) && physical(ctx.sessionManager.getCwd()) === key(scope.workdir), scope.mode);
   if (scope.copy) try { (await import('./copia.js')).bindCopy(pi, scope.copy); } catch { /* Sem o aviso e o commit, a cópia segue isolada. */ }
   try {
     const policy = localRequire('./policy.cjs');

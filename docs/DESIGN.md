@@ -26,6 +26,10 @@ A chave grava a escolha na hora, sem alterar outra pasta ou reiniciar conversas.
 
 Critério de aceitação: manter jogo e site abertos; encontrar sem cadastrar, ligar só no jogo, confirmar o uso pelo Pi, desligar e tentar de novo também por um subagente. O site e seu rascunho devem continuar como estavam. Não há mudança de prompt ou de regra de QA.
 
+## Chat estilo Tern (decidido em 2026-12-21)
+
+As conversas passam a abrir num chat desenhado pelo Estúdio, idêntico ao chat nativo do Tern com o Codex. O motor continua sendo o Pi, em modo RPC, sobre o mesmo arquivo de sessão. O terminal clássico continua disponível a um clique na mesma aba, e os dois modos nunca rodam juntos. Desenho, referência visual e aceitação: [CHAT.md](CHAT.md).
+
 ## Aceitação
 
 - Instalar num perfil descartável com caminho contendo espaços, sem `pi` global como pré-requisito; repetir sem sobrescrever configurações, credenciais ou histórico de teste.

@@ -25,27 +25,53 @@ pub struct PtySession {
     pub alive: Arc<AtomicBool>,
     /// PID do processo raiz desta PTY, usado para identificar a árvore que será encerrada.
     pub pid: Option<u32>,
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    io: Io,
+}
+
+/// O terminal (ConPTY) ou o chat (pi em `--mode rpc`, por pipes; docs/CHAT.md).
+enum Io {
+    Pty {
+        master: Box<dyn MasterPty + Send>,
+        writer: Box<dyn Write + Send>,
+        killer: Box<dyn ChildKiller + Send + Sync>,
+    },
+    Rpc { stdin: Option<std::process::ChildStdin> },
 }
 
 impl PtySession {
+    pub fn is_rpc(&self) -> bool {
+        matches!(self.io, Io::Rpc { .. })
+    }
+
     pub fn write(&mut self, data: &[u8]) -> std::io::Result<()> {
-        self.writer.write_all(data)?;
-        self.writer.flush()
+        let w: &mut dyn Write = match &mut self.io {
+            Io::Pty { writer, .. } => writer,
+            Io::Rpc { stdin: Some(s) } => s,
+            Io::Rpc { stdin: None } => return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
+        };
+        w.write_all(data)?;
+        w.flush()
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        let _ = self.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+        if let Io::Pty { master, .. } = &self.io {
+            let _ = master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+        }
     }
 }
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        // Fechar o pseudoconsole (ao soltar `master`) encerra todos os processos ligados a ele;
-        // o kill garante o cmd.exe caso ele ignore o CTRL_CLOSE.
-        let _ = self.killer.kill();
+        match &mut self.io {
+            // Fechar o pseudoconsole (ao soltar `master`) encerra todos os processos ligados a ele;
+            // o kill garante o cmd.exe caso ele ignore o CTRL_CLOSE.
+            Io::Pty { killer, .. } => {
+                let _ = killer.kill();
+            }
+            // Fechar a entrada é o encerramento ordenado do modo RPC; o que sobrar depois de 3 s
+            // é encerrado por `end_session`, pela árvore.
+            Io::Rpc { stdin } => drop(stdin.take()),
+        }
     }
 }
 
@@ -267,6 +293,101 @@ fn random_token() -> String {
 
 // ---------------------------------------------------------------- sessão
 
+/// O que o launcher recebe, igual nos dois modos: o mesmo ambiente vai para a PTY e para os pipes.
+trait Launch {
+    fn add_arg(&mut self, a: &std::ffi::OsStr);
+    fn set_env(&mut self, k: &str, v: &std::ffi::OsStr);
+    fn rm_env(&mut self, k: &str);
+    fn env_now(&self, k: &str) -> Option<std::ffi::OsString>;
+}
+
+impl Launch for CommandBuilder {
+    fn add_arg(&mut self, a: &std::ffi::OsStr) { self.arg(a); }
+    fn set_env(&mut self, k: &str, v: &std::ffi::OsStr) { self.env(k, v); }
+    fn rm_env(&mut self, k: &str) { self.env_remove(k); }
+    fn env_now(&self, k: &str) -> Option<std::ffi::OsString> { self.get_env(k).map(|v| v.to_os_string()) }
+}
+
+impl Launch for std::process::Command {
+    fn add_arg(&mut self, a: &std::ffi::OsStr) { self.arg(a); }
+    fn set_env(&mut self, k: &str, v: &std::ffi::OsStr) { self.env(k, v); }
+    fn rm_env(&mut self, k: &str) { self.env_remove(k); }
+    fn env_now(&self, k: &str) -> Option<std::ffi::OsString> {
+        match self.get_envs().find(|(n, _)| n.eq_ignore_ascii_case(k)) {
+            Some((_, v)) => v.map(|v| v.to_os_string()),
+            None => std::env::var_os(k),
+        }
+    }
+}
+
+/// Ambiente e argumentos de uma conversa (docs/CHATS.md, COPIAS.md, CELULAR.md). Devolve os tokens
+/// dos relatórios assinados (7577 e 7581/7582), para o leitor dos OSC.
+#[allow(clippy::too_many_arguments)]
+fn configure(
+    cmd: &mut impl Launch,
+    project: &str,
+    copia: Option<&str>,
+    session: Option<&std::ffi::OsStr>,
+    new_id: bool,
+    playwright_config: Option<&Path>,
+    bgdesk_session: &str,
+    preload: &Path,
+    addon_store: &Path,
+    celular: Option<(String, String)>,
+) -> Result<(String, String), String> {
+    let script = estudio_cmd().filter(|p| p.is_file()).ok_or_else(|| {
+        "Não encontrei o estúdio em %USERPROFILE%\\.local\\bin\\estudio.cmd.".to_string()
+    })?;
+    // Igual a digitar `estudio -c` num terminal: o .cmd roda pelo cmd.exe e repassa os argumentos ao pi.
+    for a in ["/d", "/c"] {
+        cmd.add_arg(a.as_ref());
+    }
+    cmd.add_arg(script.as_os_str());
+    match session {
+        Some(s) => {
+            cmd.add_arg((if new_id { "--session-id" } else { "--session" }).as_ref());
+            cmd.add_arg(s);
+        }
+        None => cmd.add_arg("-c".as_ref()),
+    }
+    addon_env(cmd, Path::new(project), preload, addon_store)?;
+    match copia {
+        Some(c) => cmd.set_env("ESTUDIO_COPIA", c.as_ref()),
+        None => cmd.rm_env("ESTUDIO_COPIA"),
+    }
+    cmd.set_env("ESTUDIO_BGDESK_SESSION", bgdesk_session.as_ref());
+    // Hub do celular: a extensão celular.ts liga esta conversa ao app (docs/CELULAR.md). Nunca um valor herdado.
+    match celular {
+        Some((url, token)) => {
+            cmd.set_env("ESTUDIO_CELULAR_URL", url.as_ref());
+            cmd.set_env("ESTUDIO_CELULAR_TOKEN", token.as_ref());
+        }
+        None => {
+            cmd.rm_env("ESTUDIO_CELULAR_URL");
+            cmd.rm_env("ESTUDIO_CELULAR_TOKEN");
+        }
+    }
+    // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
+    // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
+    cmd.set_env("PI_HYPERLINKS", "1".as_ref());
+    cmd.set_env("COLORTERM", "truecolor".as_ref());
+    // O pi informa o estado (working, blocked, done...) e a sessão em uso: ajustes documentados
+    // dele (docs/terminal-setup.md, "Program status" e "Program resume").
+    cmd.set_env("PI_PROGRAM_STATUS", "1".as_ref());
+    let token = random_token();
+    if !token.is_empty() {
+        cmd.set_env("OSC7577_TOKEN", token.as_ref());
+    }
+    // O Playwright MCP lê esta config, que só acrescenta --remote-debugging-port=0 ao navegador
+    // (decisão de produto 3 do painel). Quem chama decide se ela vale (ver lib.rs).
+    if let Some(cfg) = playwright_config {
+        cmd.set_env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
+    }
+    let addon_token = random_token();
+    cmd.set_env("ESTUDIO_ADDON_ACK_TOKEN", addon_token.as_ref()); // nunca reutilizar o token OSC 7577, nem um valor herdado
+    Ok((token, addon_token))
+}
+
 /// Inicia o estúdio na pasta: `--session <id>` para voltar à conversa exata; com `new_id`,
 /// `--session-id <id>` (abre a conversa com esse id ou cria uma nova com ele, docs/CHATS.md);
 /// sem id, `-c` (a última conversa da pasta). `on_data` recebe a saída bruta; `on_report` os relatórios do pi;
@@ -291,57 +412,12 @@ pub fn spawn(
     mut on_report: impl FnMut(Report) + Send + 'static,
     on_exit: impl FnOnce(Option<u32>) + Send + 'static,
 ) -> Result<PtySession, String> {
-    let script = estudio_cmd().filter(|p| p.is_file()).ok_or_else(|| {
-        "Não encontrei o estúdio em %USERPROFILE%\\.local\\bin\\estudio.cmd.".to_string()
-    })?;
-    // Igual a digitar `estudio -c` num terminal: o .cmd roda pelo cmd.exe e repassa os argumentos ao pi.
     let mut cmd = CommandBuilder::new(cmd_exe());
-    cmd.args(["/d", "/c"]);
-    cmd.arg(script.as_os_str());
-    match session.filter(|s| valid_session_id(s)) {
-        Some(id) => {
-            cmd.arg(if new_id { "--session-id" } else { "--session" });
-            cmd.arg(id);
-        }
-        None => cmd.arg("-c"),
-    }
-    addon_env(&mut cmd, Path::new(project), preload, addon_store)?;
-    match copia {
-        Some(c) => cmd.env("ESTUDIO_COPIA", c),
-        None => cmd.env_remove("ESTUDIO_COPIA"),
-    }
     cmd.cwd(folder);
-    // O Windows Terminal faz o pi ligar hyperlinks (WT_SESSION). Aqui o xterm.js também
-    // entende OSC 8, então usamos o ajuste documentado do pi em vez de fingir ser o WT.
-    cmd.env("ESTUDIO_BGDESK_SESSION", bgdesk_session);
-    // Hub do celular: a extensão celular.ts liga esta conversa ao app (docs/CELULAR.md). Nunca um valor herdado.
-    match celular {
-        Some((url, token)) => {
-            cmd.env("ESTUDIO_CELULAR_URL", url);
-            cmd.env("ESTUDIO_CELULAR_TOKEN", token);
-        }
-        None => {
-            cmd.env_remove("ESTUDIO_CELULAR_URL");
-            cmd.env_remove("ESTUDIO_CELULAR_TOKEN");
-        }
-    }
-    cmd.env("PI_HYPERLINKS", "1");
-    cmd.env("COLORTERM", "truecolor");
-    // O pi informa o estado (working, blocked, done...) e a sessão em uso: ajustes documentados
-    // dele (docs/terminal-setup.md, "Program status" e "Program resume").
-    cmd.env("PI_PROGRAM_STATUS", "1");
-    let token = random_token();
-    if !token.is_empty() {
-        cmd.env("OSC7577_TOKEN", &token);
-    }
-    // O Playwright MCP lê esta config, que só acrescenta --remote-debugging-port=0 ao navegador
-    // (decisão de produto 3 do painel). Quem chama decide se ela vale (ver lib.rs).
-    if let Some(cfg) = playwright_config {
-        cmd.env("PLAYWRIGHT_MCP_CONFIG", cfg.as_os_str());
-    }
-
-    let addon_token = random_token();
-    cmd.env("ESTUDIO_ADDON_ACK_TOKEN", &addon_token); // nunca reutilizar o token OSC 7577, nem um valor herdado
+    let session = session.filter(|s| valid_session_id(s)).map(std::ffi::OsStr::new);
+    let (token, addon_token) = configure(
+        &mut cmd, project, copia, session, new_id, playwright_config, bgdesk_session, preload, addon_store, celular,
+    )?;
     let mut scanner = OscScanner::new(token, addon_token);
     run_pty(generation, cols, rows, cmd, "o estúdio", move |batch| {
         for report in scanner.feed(&batch) {
@@ -351,8 +427,169 @@ pub fn spawn(
     }, on_exit)
 }
 
+/// O chat da conversa: o mesmo launcher e o mesmo ambiente do terminal, com `--mode rpc` e pipes
+/// (docs/chat/mapa-rpc.md). `session` é o arquivo da conversa (evita a pergunta do pi sobre sessão
+/// de outra pasta, que leria a entrada JSON) ou, em conversa nova, o id com `new_id`.
+/// A saída padrão vai inteira, em linhas JSON, para `on_data`. A saída de erro passa pelo leitor
+/// dos OSC (o pi desvia para ela o que extensões escrevem na saída padrão) e cada linha de texto
+/// vira um evento `{"type":"estudio_stderr","line":…}` no mesmo fluxo, para a tela dizer o motivo de uma falha.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_rpc(
+    generation: u64,
+    folder: &str,
+    project: &str,
+    copia: Option<&str>,
+    session: Option<&std::ffi::OsStr>,
+    new_id: bool,
+    playwright_config: Option<&Path>,
+    bgdesk_session: &str,
+    preload: &Path,
+    addon_store: &Path,
+    celular: Option<(String, String)>,
+    mut on_data: impl FnMut(Vec<u8>) + Send + 'static,
+    mut on_report: impl FnMut(Report) + Send + 'static,
+    on_exit: impl FnOnce(Option<u32>) + Send + 'static,
+) -> Result<PtySession, String> {
+    use std::io::BufRead;
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(cmd_exe());
+    cmd.current_dir(folder);
+    let (token, addon_token) = configure(
+        &mut cmd, project, copia, session, new_id, playwright_config, bgdesk_session, preload, addon_store, celular,
+    )?;
+    cmd.add_arg("--mode".as_ref());
+    cmd.add_arg("rpc".as_ref());
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("Não consegui iniciar o estúdio: {e}"))?;
+    let pid = Some(child.id());
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take().ok_or("sem saída do estúdio")?;
+    let stderr = child.stderr.take().ok_or("sem saída do estúdio")?;
+    let alive = Arc::new(AtomicBool::new(true));
+
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let tx_err = tx.clone();
+    std::thread::Builder::new()
+        .name("rpc-read".into())
+        .spawn(move || {
+            let mut r = std::io::BufReader::with_capacity(64 * 1024, stdout);
+            loop {
+                let mut line = Vec::new();
+                match r.read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if !line.ends_with(b"\n") {
+                            line.push(b'\n');
+                        }
+                        if tx.send(line).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut scanner = OscScanner::new(token, addon_token);
+    std::thread::Builder::new()
+        .name("rpc-err".into())
+        .spawn(move || {
+            let mut r = std::io::BufReader::new(stderr);
+            loop {
+                let mut line = Vec::new();
+                match r.read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        for report in scanner.feed(&line) {
+                            on_report(report);
+                        }
+                        let text = strip_escapes(&String::from_utf8_lossy(&line));
+                        let text = text.trim_end();
+                        if text.trim().is_empty() {
+                            continue;
+                        }
+                        let ev = serde_json::json!({ "type": "estudio_stderr", "line": text });
+                        let mut bytes = ev.to_string().into_bytes();
+                        bytes.push(b'\n');
+                        if tx_err.send(bytes).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    std::thread::Builder::new()
+        .name("rpc-send".into())
+        .spawn(move || {
+            while let Ok(mut batch) = rx.recv() {
+                let deadline = Instant::now() + BATCH_WINDOW;
+                while batch.len() < BATCH_MAX {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    match rx.recv_timeout(left) {
+                        Ok(more) => batch.extend_from_slice(&more),
+                        Err(_) => break,
+                    }
+                }
+                on_data(batch);
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    let alive_wait = alive.clone();
+    std::thread::Builder::new()
+        .name("rpc-wait".into())
+        .spawn(move || {
+            let code = child.wait().ok().and_then(|s| s.code()).map(|c| c as u32);
+            alive_wait.store(false, Ordering::SeqCst);
+            on_exit(code);
+        })
+        .map_err(|e| e.to_string())?;
+
+    Ok(PtySession { generation, alive, pid, io: Io::Rpc { stdin } })
+}
+
+/// Tira as sequências ESC (cores, OSC) de uma linha da saída de erro, para mostrar só o texto.
+fn strip_escapes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c != '\x1b' {
+            if !c.is_control() || c == '\t' {
+                out.push(c);
+            }
+            continue;
+        }
+        match it.next() {
+            Some('[') => {
+                for d in it.by_ref() {
+                    if ('@'..='~').contains(&d) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                while let Some(d) = it.next() {
+                    if d == '\x07' {
+                        break;
+                    }
+                    if d == '\x1b' {
+                        it.next();
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Somente o lançador do Pi e seus filhos herdam a política. Nada passa pelo `%*` do cmd.
-fn addon_env(cmd: &mut CommandBuilder, project: &Path, preload: &Path, store: &Path) -> Result<(), String> {
+fn addon_env(cmd: &mut impl Launch, project: &Path, preload: &Path, store: &Path) -> Result<(), String> {
     let invalid = "Caminho inválido ao preparar os complementos da conversa.";
     // O parser de NODE_OPTIONS consome barras invertidas entre aspas.
     let file = preload.to_str().ok_or(invalid)?.replace('\\', "/");
@@ -362,10 +599,10 @@ fn addon_env(cmd: &mut CommandBuilder, project: &Path, preload: &Path, store: &P
     }
     // Consumir a chave antes de um --require herdado que possa iniciar processos auxiliares.
     let mut options = std::ffi::OsString::from(format!("--require=\"{file}\""));
-    if let Some(rest) = cmd.get_env("NODE_OPTIONS").filter(|v| !v.is_empty()) { options.push(" "); options.push(rest); }
-    cmd.env("NODE_OPTIONS", options);
-    cmd.env("ESTUDIO_ADDON_STORE", store);
-    cmd.env("ESTUDIO_ADDON_PROJECT", project);
+    if let Some(rest) = cmd.env_now("NODE_OPTIONS").filter(|v| !v.is_empty()) { options.push(" "); options.push(rest); }
+    cmd.set_env("NODE_OPTIONS", &options);
+    cmd.set_env("ESTUDIO_ADDON_STORE", store.as_os_str());
+    cmd.set_env("ESTUDIO_ADDON_PROJECT", project.as_os_str());
     Ok(())
 }
 
@@ -498,7 +735,7 @@ fn run_pty(
         })
         .map_err(|e| e.to_string())?;
 
-    Ok(PtySession { generation, alive, pid, master: pair.master, writer, killer })
+    Ok(PtySession { generation, alive, pid, io: Io::Pty { master: pair.master, writer, killer } })
 }
 
 #[cfg(test)]

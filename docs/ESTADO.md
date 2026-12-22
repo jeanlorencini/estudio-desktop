@@ -1,6 +1,29 @@
 # Estado atual
 
-Atualizado em 2026-12-20. O histórico das decisões está em [DECISOES.md](../DECISOES.md), seção "Revisão contra o OhMyGame".
+Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../DECISOES.md), seção "Revisão contra o OhMyGame".
+
+## Em andamento: chat estilo Tern (2026-12-21)
+
+- Decisão do Jean: o chat é o padrão, o terminal fica a um clique e o motor continua sendo o Pi em modo RPC. Está em [CHAT.md](CHAT.md), [DESIGN.md](DESIGN.md) e [DECISOES.md](../DECISOES.md).
+- Investigação pronta:
+  - [chat/tern-visual-a.md](chat/tern-visual-a.md) e [chat/tern-visual-b.md](chat/tern-visual-b.md): medidas, cores e animações do código-fonte do Tern. A parte B está nos tons Geist e precisa ser convertida para o titanium, conferindo os pixels medidos no CHAT.md.
+  - [chat/mapa-rpc.md](chat/mapa-rpc.md): abas atuais, protocolo RPC do Pi e o que muda.
+  - Fontes e licenças em `public/fonts/chat/` e `docs/chat/TERN-LICENSE.txt`.
+- Implementado na cópia `estudio/6fe9f50a` (2026-12-22), ainda fora do master:
+  - Rust: modo RPC em `pty.rs` (`pty_start` com `mode: "rpc"`) e versão do Pi no `init`.
+  - Ponte: `preload.cjs`, `bridge.js` e `trail.cjs` tratam o RPC como processo principal.
+  - Perfil: `questionnaire-chat.ts`. A extensão instalada foi sincronizada, e a anterior está em `%USERPROFILE%\.pi-estudio\backup-chat-tern\`.
+  - Interface: `src/chat.js`, `src/chat.css` e a integração no `main.js`. O chat é o padrão, e o botão "Terminal"/"Chat" (Ctrl+Shift+M) troca o modo.
+  - Arquitetura final em [CHAT.md](CHAT.md); decisões em DECISOES.md.
+- Provado no BgDesk com o Pi real (build de depuração, perfil de teste em `%TEMP%\chat-prova-perfil`):
+  - Bash com sucesso e com falha (barra verde e vermelha, "Código de saída 3").
+  - Comando longo ao vivo e o botão de parar com Esc ("Interrompido").
+  - Pergunta respondida pelo teclado.
+  - Seletor de modelo e esforço (mouse, `/model` e setas).
+  - Menu de comandos.
+  - Troca chat → terminal → chat na mesma conversa, sem bifurcar o arquivo, com o rascunho indo e voltando e o aviso quando há texto no terminal.
+  - Reabrir o app no fim da conversa.
+- O clone do Tern está em `%TEMP%\tern-src`, um checkout esparso. Se sumir, clonar de novo de `github.com/stencil-hq/tern`.
 
 ## Feito por último
 
@@ -17,6 +40,13 @@ Atualizado em 2026-12-20. O histórico das decisões está em [DECISOES.md](../D
 
 ## Não verificado
 
+- Chat estilo Tern:
+  - a comparação lado a lado com o Tern rodando, pedida na aceitação (o visual seguiu as medidas e os pixels dos documentos);
+  - pergunta com várias escolhas e "Escrever outra coisa", imagem colada ou arrastada, `/compact` e `/resume`;
+  - commit automático de cópia e confirmação de complementos no modo chat;
+  - janela estreita, movimento reduzido e o NSIS.
+  - Na área do BgDesk, o WebView pausa as animações sem entrada, e as capturas mostram quadros parados até o mouse mexer. Isso é da área de teste, não do chat.
+
 - Cópias das conversas:
   - o NSIS e o outro projeto real (subpasta `laboratorio`);
   - "Criar PR" e "Atualizar com";
@@ -31,6 +61,7 @@ Atualizado em 2026-12-20. O histórico das decisões está em [DECISOES.md](../D
 
 ## Próximo passo
 
+0. Chat estilo Tern: fechar o que está em "Não verificado", sobretudo o lado a lado com o Tern. Depois, Jean revisa e traz a cópia para o master, e o NSIS novo leva tudo.
 1. Jean: revisar as cópias das conversas e pedir o commit. Depois, gerar e instalar o NSIS (que leva as pastas do projeto e as cópias) e ver em trabalho real no outro projeto.
 4. Poda do `prompt.md` por modelo (prova tirando um parágrafo por vez) e atalho `/depurar`.
 5. Menores: exemplos de uso nas ferramentas próprias, conferência contra o changelog do Pi a cada atualização, limpeza dos `.bak` do perfil.

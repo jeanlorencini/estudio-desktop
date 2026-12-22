@@ -52,6 +52,16 @@ test('sem ponte na pasta de outra conversa ou nas execuções não interativas',
   }
 });
 
+test('o chat (RPC) aberto pelo Desktop publica o plano; nele, uma TUI não publica', () => {
+  const token = crypto.randomBytes(32).toString('hex'), frames = [], hooks = new Map();
+  const api = { on(name, fn) { hooks.set(name, fn); return () => hooks.delete(name); } };
+  const sm = { getSessionId: () => a, getLeafEntry: () => undefined, getEntry: () => undefined };
+  bindPlan(api, planReporter(token, w => frames.push(w)), () => true, 'rpc');
+  hooks.get('session_start')({}, { mode: 'tui', cwd: 'projeto', sessionManager: sm }); assert.equal(frames.length, 0);
+  hooks.get('session_start')({}, { mode: 'rpc', cwd: 'projeto', sessionManager: sm }); assert.equal(frames.length, 1);
+  assert.match(frames[0], /^\x1b\]7582;\d+;1;[\da-f-]{36};1;restore;/);
+});
+
 test('duas PTYs na mesma pasta, /new, visita a outro ramo, release e geração: nenhum evento troca a ferramenta', async () => {
   const { acceptPlan, trailRows } = await import('../../src/trail.js');
   const project = { tool: 'bgdesk' }, tab = (id, sessionId) => ({ id, sessionId, project, gen: 1, piState: 'working' });
