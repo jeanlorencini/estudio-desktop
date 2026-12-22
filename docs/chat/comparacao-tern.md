@@ -14,18 +14,21 @@ Foram comparados três estados: a pergunta aberta, o fim da resposta e o cartão
 - Linha "Processando" com o Spindle e o tempo, medidor de contexto acima do campo e campo de mensagem (largura, raio, botão do modelo e botão redondo).
 - Pergunta encaixada sobre o campo, com o campo dobrado em pílula embaixo, opções com rádio e botão azul de enviar.
 
-## Diferenças
+## Diferenças (corrigidas em 2026-12-22)
 
-Em ordem de quanto aparecem:
+As 8 diferenças da primeira rodada foram corrigidas e conferidas de novo no BgDesk, com o Pi real:
 
-1. **Tela vazia.** No Tern, o campo fica no meio da tela, sob a marca, sobre um desenho de pontos com uma linha colorida. No Estúdio, ele fica embaixo desde o início.
-2. **Fim da resposta.** O Tern continua listando os passos sob "Processou por X", com a seta fechada. O Estúdio troca a lista por um resumo ("3 passos") e põe um ✕ vermelho no título.
-3. **Cartão do Bash ao vivo.** O Tern abre sozinho o cartão do comando que falhou enquanto a resposta corre. O Estúdio só abre com clique.
-4. **Saída do Bash.** No Tern, a saída é quase branca. No Estúdio, ela é cinza e repete "Command exited with code 3" (texto do Pi) antes do rótulo vermelho.
-5. **Tempo.** O Tern mostra décimos durante o trabalho ("18.2s") e usa ponto ("0.8s"). O Estúdio mostra segundos inteiros ("22s") e usa vírgula ("0,1s").
-6. **Campo.** O Estúdio sublinha palavras com o corretor ortográfico; o Tern não. Na pílula dobrada, o Tern mostra o título da conversa em branco, e o Estúdio mostra "Responda acima para o agente continuar" em cinza, com o botão de parar.
-7. **Pergunta.** O Tern traz um campo de nota fixo e os botões Recusar, Cancelar e Enviar, com Enviar sempre azul. O Estúdio tem "Escrever outra coisa", a dica de teclado à esquerda e Enviar apagado até escolher. As diferenças de texto vêm do Codex, e não do Tern.
-8. **Rótulo do erro.** O Tern escreve "código de saída 3" em minúsculas; o Estúdio, "Código de saída 3".
+1. **Tela vazia:** o campo fica no meio da tela, com três linhas de altura. Atrás dele há uma linha nas cores da marca, com brilho violeta e uma luz que passa uma vez, e morros de pontos que se mexem devagar. No primeiro envio, o campo desce até o rodapé. Ao abrir uma conversa com histórico, ele já começa embaixo. Com movimento reduzido, os morros ficam parados.
+2. **Fim da resposta:** os passos continuam em linhas sob "Processou por X". Como no Tern (`fold.rs`), o grupo mostra os 5 últimos passos e junta os anteriores numa linha "+N" só quando são 2 ou mais. O ✕ vermelho saiu, porque o ícone vermelho do passo já diz que ele falhou.
+3. **Cartão ao vivo:** enquanto o agente trabalha, o último passo aparece aberto. Se o último for a pergunta, aparece aberto o passo anterior a ela. Quando o agente termina, o passo volta a ser uma linha. Se a pessoa fechar o cartão, ele não reabre sozinho.
+4. **Saída do Bash:** o texto ficou quase branco, e o "Command exited with code N" do Pi saiu da saída.
+5. **Tempo:** décimos até um minuto, com ponto ("18.2s"), atualizados a cada 100 ms. Só o texto do relógio muda, sem redesenhar a conversa.
+6. **Campo:** o corretor ortográfico foi desligado. Na pergunta, a pílula mostra o título da conversa em branco e não tem botão.
+7. **Pergunta:** o cartão ganhou o campo "Resposta adicional ou nota" e os botões Recusar, Cancelar e Enviar, este sempre azul.
+   - A nota sozinha vale como outra resposta. Junto de uma opção, ela vai como "Opção. Nota: …".
+   - Enviar sem resposta mostra um aviso no próprio cartão.
+   - Recusar manda "Prefiro não responder." em cada pergunta.
+8. **Rótulo:** "código de saída 3", em minúsculas.
 
 ## Ainda não comparado
 

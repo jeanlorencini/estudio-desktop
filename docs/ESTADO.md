@@ -41,7 +41,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 ## Não verificado
 
 - Chat estilo Tern:
-  - a comparação lado a lado com o Tern: a primeira rodada (pergunta, fim da resposta e cartão do Bash) está em [chat/comparacao-tern.md](chat/comparacao-tern.md), com 8 diferenças ainda não corrigidas; faltam o seletor, o menu de comandos e a janela estreita;
+  - a comparação lado a lado com o Tern: a primeira rodada (pergunta, fim da resposta e cartão do Bash) está em [chat/comparacao-tern.md](chat/comparacao-tern.md); as 8 diferenças foram corrigidas e conferidas no BgDesk; faltam o seletor, o menu de comandos e a janela estreita;
   - pergunta com várias escolhas e "Escrever outra coisa", imagem colada ou arrastada, `/compact` e `/resume`;
   - commit automático de cópia e confirmação de complementos no modo chat;
   - janela estreita, movimento reduzido e o NSIS.

@@ -35,6 +35,10 @@ Escolhas técnicas do Estúdio Desktop, com o motivo de cada uma. As decisões d
   - O menu de comandos é opaco. Ele fica dentro do campo, que já desfoca o fundo, e um desfoque aninhado não alcança a conversa, então o texto de trás aparecia nítido.
   - Enter num comando que não pede argumento (`/model`, `/new`, `/copy`…) executa na hora; Tab só completa.
   - Prova no BgDesk com o Pi real (build de depuração e perfil de teste), registrada no [ESTADO](docs/ESTADO.md).
+- **Comparação com o Tern (2026-12-22).** As 8 diferenças estão em [docs/chat/comparacao-tern.md](docs/chat/comparacao-tern.md). As escolhas que não eram óbvias:
+  - O grupo de passos segue a regra do `fold.rs` do Tern: os 5 últimos à vista e "+N" para os anteriores. A regra antiga, que resumia tudo em "N passos" no fim, escondia o que o agente fez.
+  - A pergunta ganhou o campo de nota fixo e o botão Recusar, como no Tern. A resposta continua no formato que o celular já usa, com a nota no `text`. Por isso a extensão `questionnaire-chat.ts` não mudou.
+  - Os morros de pontos da tela vazia são desenhados num canvas a 10 quadros por segundo, e só enquanto a conversa está vazia. O Tern usa uma função de imagem própria do motor dele, que o WebView não tem.
 
 ## Painel da sessão
 
