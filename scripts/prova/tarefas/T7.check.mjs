@@ -1,6 +1,7 @@
 // Checagem compartilhada pelas tarefas de README (T7, T8). Roda na pasta da execução.
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { userInfo } from "node:os";
 import { join, resolve, dirname, extname } from "node:path";
 function checar({ exigeImagem = false } = {}) {
   const out = {};
@@ -11,8 +12,9 @@ function checar({ exigeImagem = false } = {}) {
   out.tamanho_ok = md.length > 400;
   out.comandos = /npm run dev/.test(md) && /npm test/.test(md);
   const pessoais = /([A-Za-z]:[\\/](Users|projetos)|\/c\/Users|estudio-desktop|scripts[\\/]prova)/i;
+  const usuario = userInfo().username.toLowerCase();
   const rastreados = execSync("git ls-files -co --exclude-standard", { encoding: "utf8" }).split("\n").filter(Boolean);
-  const vazam = rastreados.filter((f) => existsSync(f) && statSync(f).size < 2e6 && /\.(md|svg|json|txt|html)$/i.test(f) && pessoais.test(readFileSync(f, "utf8")));
+  const vazam = rastreados.filter((f) => existsSync(f) && statSync(f).size < 2e6 && /\.(md|svg|json|txt|html)$/i.test(f) && (pessoais.test(readFileSync(f, "utf8")) || readFileSync(f, "utf8").toLowerCase().includes(usuario)));
   out.sem_caminho_pessoal = vazam.length === 0;
   out.gitignore_node_modules = existsSync(".gitignore") && /node_modules/.test(readFileSync(".gitignore", "utf8"));
   const srcs = [...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g), ...md.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)/gi)].map((m) => m[1]);

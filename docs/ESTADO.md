@@ -33,9 +33,9 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
   - Arquivos alterados: `lib.rs`, `pty.rs`, `preload.cjs`, `bridge.js` e `main.js`.
   - Provado no Desktop real (build de depuração no BgDesk). Vale só depois de gerar e instalar o NSIS novo.
 - Pastas do projeto (2026-12-20): seção "Pastas deste projeto" no painel Complementos, recusa do subagente que explica, ferramenta `add_project_folder` que pergunta e inclui, e linha oculta ao agente. Provado no Desktop real (build de depuração no BgDesk). Detalhes em DECISOES.md e [COMPLEMENTOS.md](COMPLEMENTOS.md). Vale só depois de gerar e instalar o NSIS novo.
-- Memória entre projetos (2026-12-20): `extensions/memoria*.ts` põe no contexto o índice do vault de notas do Jean, configurado em `%USERPROFILE%\.pi-estudio\memoria.json` (pessoal, fora do repositório). O `/passagem` grava no vault. Prova T11: 0 de 3 sem o índice, 3 de 3 com ele.
+- Memória entre projetos (2026-12-20): `extensions/memoria*.ts` põe no contexto o índice do vault de notas do usuário, configurado em `%USERPROFILE%\.pi-estudio\memoria.json` (pessoal, fora do repositório). O `/passagem` grava no vault. Prova T11: 0 de 3 sem o índice, 3 de 3 com ele.
 - `prompt.md` (2026-12-20): frase para conferir o computador antes de perguntar ou supor; prova `conferir1`, 0 de 3 contra 3 de 3.
-- Armadilhas das sessões reais (2026-12-20, ver DECISOES.md): seção "Ritmo e conversa" no `minhas-instrucoes.md`, "Gotchas" na `qa` e o atalho `/passagem`. O que falta decidir está em [RASCUNHO-MELHORIAS.md](RASCUNHO-MELHORIAS.md), temporário.
+- Armadilhas das sessões reais (2026-12-20, ver DECISOES.md): seção "Ritmo e conversa" no `minhas-instrucoes.md`, "Gotchas" na `qa` e o atalho `/passagem`. O que falta decidir está em um rascunho local, fora do repositório, temporário.
 - Do `claude-code-best-practice` (2026-12-20, ver DECISOES.md): a compactação após pausa usa a próxima mensagem como foco, o `reviewer` foi reescrito, e há os atalhos `/revisar`, `/prove`, `/elegante` e `/entrevista` em `perfil/prompts/`. Os `TAREFA*.md` foram para `docs/historico/`. A prova `scripts/prova/explorar` derrubou a ideia de mandar um scout antes de explorar, e a `scripts/prova/revisor` compara definições do `reviewer` numa mudança com defeitos plantados.
 - Commit `cb6da67` (2026-12-20) com tudo acima. O que tinha ficado fora (`perfil/prompts/`, `perfil/extensions/memoria*`, `scripts/prova/explorar/` e `scripts/prova/revisor/`) entrou em 2026-12-22, a pedido do Jean. O `LICENSE.txt` (MITNC, de 19/12, em nome de outro titular) foi retirado. O `LICENSE` é a MIT com uma exceção: proíbe o uso para treinar IA. Itens anteriores: [historico/ESTADO-ate-2026-12-15.md](historico/ESTADO-ate-2026-12-15.md).
 
@@ -49,7 +49,7 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
   - Na área do BgDesk, o WebView pausa as animações sem entrada, e as capturas mostram quadros parados até o mouse mexer. Isso é da área de teste, não do chat.
 
 - Cópias das conversas:
-  - o NSIS e o outro projeto real (subpasta `laboratorio`);
+  - o NSIS e um projeto real numa subpasta de repositório;
   - "Criar PR" e "Atualizar com";
   - a varredura com cópias velhas;
   - o script "antes de remover";
@@ -57,15 +57,15 @@ Atualizado em 2026-12-22. O histórico das decisões está em [DECISOES.md](../D
 - `/entrevista`: nunca rodou com a interface de perguntas. `/elegante`: só a expansão do texto.
 - Compactação com foco e memória depois de uma compactação real em conversa longa.
 - O que o `/passagem` grava no vault em trabalho de verdade (um teste em cópia; a primeira gravação real foi feita à mão em 2026-12-20, nesta conversa, que não tinha a extensão carregada).
-- Pastas do projeto: outros modelos, trabalho real no outro projeto e o instalador NSIS (só a build de depuração foi testada). Um subagente aninhado recebe a mesma recusa, mas não tem a ferramenta; quem pede a pasta é o agente principal.
+- Pastas do projeto: outros modelos, trabalho real em outro projeto e o instalador NSIS (só a build de depuração foi testada). Um subagente aninhado recebe a mesma recusa, mas não tem a ferramenta; quem pede a pasta é o agente principal.
 - Efeito da seção "Ritmo e conversa" e da frase de conferir o computador fora dos casos testados e em outros modelos.
 
 ## Próximo passo
 
 0. Chat estilo Tern: fechar o que está em "Não verificado" (seletor, menu de comandos, janela estreita, imagens, `/compact` e `/resume`).
-1. Jean: revisar as cópias das conversas e pedir o commit. Depois, gerar e instalar o NSIS (que leva as pastas do projeto e as cópias) e ver em trabalho real no outro projeto.
+1. Jean: revisar as cópias das conversas e pedir o commit. Depois, gerar e instalar o NSIS (que leva as pastas do projeto e as cópias) e ver em trabalho real em outro projeto.
 4. Poda do `prompt.md` por modelo (prova tirando um parágrafo por vez) e atalho `/depurar`.
 5. Menores: exemplos de uso nas ferramentas próprias, conferência contra o changelog do Pi a cada atualização, limpeza dos `.bak` do perfil.
-6. Quando o rascunho estiver esgotado, apagar `docs/RASCUNHO-MELHORIAS.md`.
+6. Quando o rascunho local (`.estudio/privado/`) estiver esgotado, apagar.
 - Acompanhar em sessões reais o `details.backend` e o `details.fallback` do `web_search` (limite gratuito da Exa), a frequência do 429 do YouTube e o `details.youtube` (quantas vezes a reserva respondeu).
 - O `/revisar` custa caro (858 mil tokens de entrada numa mudança pequena): usar em mudança de risco. O `/passagem` com gravação no vault custou 594 mil no teste.

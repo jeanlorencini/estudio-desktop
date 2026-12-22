@@ -22,7 +22,7 @@ Pedido do Jean (2026-12-20): cada conversa pode trabalhar numa cópia isolada do
 - **Os `.env` e `.env.*` da pasta do projeto são copiados** (adaptação ao Windows: o Cezar só os copia por script).
 - **`node_modules`, `venv` e outras dependências ficam com o script "Depois de criar uma cópia" do projeto.** O Cezar não clona dependências no Windows. O script roda no Git Bash, na pasta da cópia, com até 30 min. Variáveis: `{{ root_path }}` (pasta do projeto), `{{ worktree_path }}` (cópia) e `{{ worktree_id }}`. Se ele falhar, a aba oferece Tentar de novo, Abrir assim mesmo e Cancelar.
 - **Não cria cópia com pouco disco**: o limite é o menor entre 1 GB livre e 2% do disco.
-- **Projeto que é uma subpasta de um repositório** (como `laboratorio` dentro de `outro-projeto`): o worktree tem o repositório inteiro, e a conversa trabalha na subpasta equivalente.
+- **Projeto que é uma subpasta de um repositório** (como `laboratorio` dentro de `projeto-grande`): o worktree tem o repositório inteiro, e a conversa trabalha na subpasta equivalente.
 
 ## O agente na cópia
 
