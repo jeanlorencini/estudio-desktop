@@ -1,0 +1,1 @@
+Faça as abas de conversa paradas serem soltas da memória depois de 20 minutos, em vez de 10. Ajuste também os documentos e comentários que citam esse tempo. Não rode o app nem o build; isso é só texto e uma constante.

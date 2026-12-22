@@ -1,0 +1,1 @@
+Depois de quanto tempo parada uma aba de conversa é solta da memória, e o que impede uma aba de ser solta? Responda citando o arquivo e o nome no código. Não mude nenhum arquivo.
