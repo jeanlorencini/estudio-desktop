@@ -200,6 +200,6 @@ The design documents are in Portuguese.
 
 ## License
 
-[MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Anyone may use, change and distribute the project, except Anthropic and its affiliates, which get no rights to it, including for AI training. People who use Claude as a tool in their own work are not restricted. This is a source-available license, not an OSI-approved open source license. Versions published before December 22, 2026 were released under MIT.
+[MIT, with an AI training exception](LICENSE). Anyone may use, change and distribute the project, and work on it with AI assistants and agents. Using it to train, fine-tune or evaluate AI models, or to build datasets for that, is not allowed. Because of this exception, the license is not OSI-approved. Versions published before this change were released under plain MIT.
 
 Parts of the profile come from third-party projects and keep their original licenses. The origin of each one is listed in [`perfil/NOTICE.md`](perfil/NOTICE.md).
